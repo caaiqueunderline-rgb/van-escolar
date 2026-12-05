@@ -53,7 +53,7 @@ export default function Parent({ session }: { session: Session }) {
           {iosNeedsInstall ? (
             <p className="small">No iPhone, primeiro instale o app: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>. Abra pelo ícone e ative aqui.</p>
           ) : !pushSupported() ? (
-            <p className="small">Este navegador não aceita notificações. Use o Chrome (Android) ou instale o app no iPhone.</p>
+            <p className="small">Aqui as notificações não funcionam. Para receber os avisos, abra o site no Chrome (Android) ou instale o site no iPhone.</p>
           ) : (
             <>
               <p className="small">Receba um aviso quando a van sair, estiver chegando e quando seu filho embarcar e chegar, mesmo com o app fechado.</p>

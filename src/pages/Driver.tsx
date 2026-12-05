@@ -6,6 +6,7 @@ import MapView, { type Pin } from '../components/MapView';
 import NavLauncher, { type NavStop } from '../components/NavLauncher';
 import type { Absence, EventType, PlanStop, Route, School, Student, Trip, TripEvent } from '../types';
 import { buildPlan, stopKey, stopPoint } from '../plan';
+import { isNative, startLocation } from '../geo';
 import { hhmm, km, startOfToday, statusFromEvents, statusLabel, todayISO } from '../lib';
 
 const PUSH_EVERY_MS = 5000;
@@ -51,7 +52,7 @@ function RouteRunner({ route, userId }: { route: Route; userId: string }) {
   const [tracking, setTracking] = useState(false);
   const [gpsErr, setGpsErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const watchId = useRef<number | null>(null);
+  const stopWatch = useRef<(() => void) | null>(null);
   const lastPush = useRef(0);
   const wakeLock = useRef<any>(null);
   const tripRef = useRef<Trip | null>(null);
@@ -87,26 +88,21 @@ function RouteRunner({ route, userId }: { route: Route; userId: string }) {
 
   async function startTracking() {
     setGpsErr('');
-    if (!('geolocation' in navigator)) { setGpsErr('Este celular não tem GPS disponível no navegador.'); return; }
-    try { wakeLock.current = await (navigator as any).wakeLock?.request('screen'); } catch { /* opcional */ }
-    watchId.current = navigator.geolocation.watchPosition(
-      (p) => {
-        const here = { lat: p.coords.latitude, lng: p.coords.longitude };
-        setPos(here);
-        const t = tripRef.current;
-        if (t && t.status === 'active' && Date.now() - lastPush.current > PUSH_EVERY_MS) {
-          lastPush.current = Date.now();
-          supabase.from('trips').update({ last_lat: here.lat, last_lng: here.lng, last_at: new Date().toISOString() }).eq('id', t.id).then(() => {});
-        }
-      },
-      (e) => setGpsErr(e.code === 1 ? 'Permita o acesso à localização para os pais verem a van.' : 'Sem sinal de GPS no momento.'),
-      { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 }
-    );
+    if (!isNative) { try { wakeLock.current = await (navigator as any).wakeLock?.request('screen'); } catch { /* opcional */ } }
+    stopWatch.current?.();
+    stopWatch.current = await startLocation((here) => {
+      setPos(here); setGpsErr('');
+      const t = tripRef.current;
+      if (t && t.status === 'active' && Date.now() - lastPush.current > PUSH_EVERY_MS) {
+        lastPush.current = Date.now();
+        supabase.from('trips').update({ last_lat: here.lat, last_lng: here.lng, last_at: new Date().toISOString() }).eq('id', t.id).then(() => {});
+      }
+    }, setGpsErr);
     setTracking(true);
   }
   function stopTracking() {
-    if (watchId.current != null) navigator.geolocation.clearWatch(watchId.current);
-    watchId.current = null;
+    stopWatch.current?.();
+    stopWatch.current = null;
     wakeLock.current?.release?.().catch(() => {});
     wakeLock.current = null;
     setTracking(false);
@@ -114,7 +110,7 @@ function RouteRunner({ route, userId }: { route: Route; userId: string }) {
   // A tela pode apagar e liberar o wake lock; pedimos de novo quando o app volta.
   useEffect(() => {
     const h = async () => {
-      if (document.visibilityState === 'visible' && tracking && !wakeLock.current) {
+      if (!isNative && document.visibilityState === 'visible' && tracking && !wakeLock.current) {
         try { wakeLock.current = await (navigator as any).wakeLock?.request('screen'); } catch { /* */ }
       }
     };
@@ -205,7 +201,7 @@ function RouteRunner({ route, userId }: { route: Route; userId: string }) {
         )}
         {!active && <p className="small" style={{ color: '#B8B2A6' }}>Ida: casa → escolas. Volta: escolas → casa.</p>}
         {active && !tracking && <button className="btn big" onClick={startTracking}>Ligar GPS da van</button>}
-        {active && tracking && <p className="small" style={{ color: '#4CC27E', fontWeight: 700 }}>GPS ligado · mantenha o app aberto na tela</p>}
+        {active && tracking && <p className="small" style={{ color: '#4CC27E', fontWeight: 700 }}>{isNative ? 'GPS ligado · pode abrir o Waze ou o Maps, a localização continua sendo enviada' : 'GPS ligado · mantenha o app aberto na tela'}</p>}
         {gpsErr && <p className="small" style={{ color: '#FFB4A9' }}>{gpsErr}</p>}
       </div>
 

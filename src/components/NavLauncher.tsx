@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isNative, openExternal } from '../geo';
 
 export type NavStop = { lat: number; lng: number; label: string };
 
@@ -19,7 +20,7 @@ export default function NavLauncher({ stops }: { stops: NavStop[] }) {
   const [mode, setMode] = useState<'full' | 'next'>('full');
   if (!stops.length) return null;
   const next = stops[0];
-  const go = (url: string) => { setOpen(false); window.open(url, '_blank'); };
+  const go = (url: string) => { setOpen(false); openExternal(url); };
   return (
     <>
       <button className="btn big dark" onClick={() => setOpen(true)}>
@@ -40,7 +41,7 @@ export default function NavLauncher({ stops }: { stops: NavStop[] }) {
             <button className="btn big ghost" onClick={() => go(wazeUrl(next))}>Waze{mode === 'full' && stops.length > 1 ? ' (próxima parada)' : ''}</button>
             <button className="btn big ghost" onClick={() => go(appleUrl(next))}>Apple Maps{mode === 'full' && stops.length > 1 ? ' (próxima parada)' : ''}</button>
             {mode === 'full' && stops.length > 1 && <p className="muted small">Waze e Apple Maps não aceitam várias paradas de uma vez: eles levam até a próxima.</p>}
-            <p className="muted small">Ao voltar para este app, o GPS da van volta a ser enviado aos pais.</p>
+            <p className="muted small">{isNative ? 'A localização da van continua sendo enviada aos pais enquanto você usa o mapa.' : 'No navegador, o GPS da van para enquanto o mapa estiver aberto e volta quando você retornar a este app. Use o app Android para não parar.'}</p>
             <button className="btn ghost sm" onClick={() => setOpen(false)}>Cancelar</button>
           </div>
         </div>

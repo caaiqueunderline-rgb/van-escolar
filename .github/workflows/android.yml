@@ -1,0 +1,45 @@
+name: App Android (APK)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Montar APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+      - run: cp android/app/build/outputs/apk/release/app-release.apk van-escolar.apk
+      - name: Publicar para download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-android
+          name: App Van Escolar (Android)
+          body: |
+            Baixe o arquivo **van-escolar.apk** abaixo no celular Android e instale.
+            Na primeira vez, o Android pede para permitir a instalação deste app.
+            Versão gerada automaticamente a partir do commit ${{ github.sha }}.
+          files: van-escolar.apk
+          make_latest: true
