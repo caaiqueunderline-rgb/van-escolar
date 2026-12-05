@@ -13,6 +13,12 @@ Login sem senha: a pessoa recebe um código de 6 dígitos no e-mail. O perfil é
 - Supabase (Postgres, Auth, Realtime) com RLS: cada pai só vê o próprio filho
 - Mapa gratuito: OpenStreetMap (Leaflet) e busca de endereço via Nominatim
 
+## Notificações (Web Push)
+- Os pais tocam em **Ativar notificações** e passam a receber avisos mesmo com o app fechado:
+  van saiu, van chegando (a 800 m), embarcou, faltou, chegou na escola / em casa.
+- No iPhone, o push só funciona com o app **instalado na tela de início** (iOS 16.4 ou mais novo).
+- Quem envia é a Edge Function `supabase/functions/push`, chamada por gatilhos do banco (`pg_net`).
+
 ## Rodar localmente
 ```bash
 npm install

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useNavigate, Link } from 'react-router-dom';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
+import { disablePushOnThisDevice } from './push';
 import Login from './pages/Login';
 import Owner from './pages/Owner';
 import Driver from './pages/Driver';
@@ -17,7 +18,7 @@ export function TopBar({ title }: { title?: string }) {
         <img src="icon-192.png" alt="" />
         <span>{title ?? 'Van Escolar'}</span>
       </Link>
-      <button className="btn ghost sm" onClick={async () => { await supabase.auth.signOut(); nav('/'); }}>Sair</button>
+      <button className="btn ghost sm" onClick={async () => { await disablePushOnThisDevice().catch(() => {}); await supabase.auth.signOut(); nav('/'); }}>Sair</button>
     </header>
   );
 }

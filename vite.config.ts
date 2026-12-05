@@ -9,7 +9,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'push-sw.js'],
       manifest: {
         name: 'Van Escolar',
         short_name: 'Van Escolar',
@@ -29,6 +29,7 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: 'index.html',
+        importScripts: ['push-sw.js'],
         // Nunca guardar em cache chamadas ao Supabase nem tiles de mapa.
         runtimeCaching: []
       }

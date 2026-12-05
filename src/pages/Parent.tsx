@@ -4,6 +4,7 @@ import { supabase } from '../supabase';
 import { TopBar } from '../App';
 import MapView, { type Pin } from '../components/MapView';
 import type { Absence, Route, Student, Trip, TripEvent } from '../types';
+import { ensurePush, isIOS, isStandalone, pushSupported } from '../push';
 import { etaMinutes, eventText, hhmm, km, notify, startOfToday, statusFromEvents, todayISO } from '../lib';
 
 function tomorrowISO() {
@@ -15,8 +16,18 @@ export default function Parent({ session }: { session: Session }) {
   const email = (session.user.email ?? '').toLowerCase();
   const [students, setStudents] = useState<Student[] | null>(null);
   const [routes, setRoutes] = useState<Route[]>([]);
-  const [perm, setPerm] = useState(typeof Notification !== 'undefined' ? Notification.permission : 'denied');
-
+  const [pushOn, setPushOn] = useState(false);
+  const [pushMsg, setPushMsg] = useState('');
+  useEffect(() => { ensurePush(false).then(setPushOn).catch(() => {}); }, []);
+  async function activate() {
+    setPushMsg('');
+    try {
+      const ok = await ensurePush(true);
+      setPushOn(ok);
+      if (!ok) setPushMsg(Notification.permission === 'denied' ? 'As notificações foram bloqueadas. Libere nas configurações do navegador para este site.' : 'Não foi possível ativar.');
+    } catch { setPushMsg('Não foi possível ativar neste aparelho.'); }
+  }
+  const iosNeedsInstall = isIOS() && !isStandalone();
   useEffect(() => {
     (async () => {
       const g = await supabase.from('student_guardians').select('student_id').eq('email', email);
@@ -36,11 +47,20 @@ export default function Parent({ session }: { session: Session }) {
   return (
     <div className="app">
       <TopBar />
-      {perm === 'default' && (
+      {!pushOn && (
         <div className="card amber">
           <b>Ative as notificações</b>
-          <p className="small">Para ser avisado quando a van sair, estiver chegando e quando seu filho embarcar.</p>
-          <button className="btn dark" onClick={async () => setPerm(await Notification.requestPermission())}>Ativar notificações</button>
+          {iosNeedsInstall ? (
+            <p className="small">No iPhone, primeiro instale o app: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>. Abra pelo ícone e ative aqui.</p>
+          ) : !pushSupported() ? (
+            <p className="small">Este navegador não aceita notificações. Use o Chrome (Android) ou instale o app no iPhone.</p>
+          ) : (
+            <>
+              <p className="small">Receba um aviso quando a van sair, estiver chegando e quando seu filho embarcar e chegar, mesmo com o app fechado.</p>
+              <button className="btn dark" onClick={activate}>Ativar notificações</button>
+            </>
+          )}
+          {pushMsg && <p className="small" style={{ fontWeight: 700 }}>{pushMsg}</p>}
         </div>
       )}
       {students.length === 0 && <div className="card">Nenhum aluno ligado ao e-mail <b>{email}</b>. Peça para o transporte escolar cadastrar este e-mail.</div>}
@@ -90,7 +110,7 @@ function StudentCard({ student, route, userId }: { student: Student; route?: Rou
         const cur = tripRef.current;
         if (cur && cur.id === e.trip_id) {
           setEvents((ev) => [...ev, e]);
-          notify(student.name, eventText(e.type, e.student_id ? first : null, cur.direction));
+          if (localStorage.getItem('push.on') !== '1') notify(student.name, eventText(e.type, e.student_id ? first : null, cur.direction));
         } else {
           loadTrip();
         }
@@ -120,7 +140,7 @@ function StudentCard({ student, route, userId }: { student: Student; route?: Rou
   useEffect(() => {
     if (trip && active && dist != null && dist < 0.8 && nearSent.current !== trip.id && (st === 'pending' || dir === 'volta')) {
       nearSent.current = trip.id;
-      notify(student.name, dir === 'ida' ? `A van está chegando na sua casa. Prepare ${first}!` : `${first} está chegando em casa.`);
+      if (localStorage.getItem('push.on') !== '1') notify(student.name, dir === 'ida' ? `A van está chegando na sua casa. Prepare ${first}!` : `${first} está chegando em casa.`);
     }
   }, [dist, trip?.id]);
 
