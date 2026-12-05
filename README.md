@@ -63,3 +63,11 @@ Em **Settings → Pages → Build and deployment**, escolha **GitHub Actions**. 
 - Na aba **Vans** → Editar, monta a escala: cada motorista marca Manhã, Tarde e/ou Noite. Uma van pode ter vários motoristas e um motorista pode estar em várias vans.
 - O motorista vê só as vans em que está escalado. Os pais veem o nome de quem está dirigindo a viagem do momento.
 - O admin geral vê os totais da plataforma (empresas, vans, motoristas, alunos, responsáveis, vans em rota) e os números de cada empresa.
+
+## Painel de controle
+
+O admin geral vê o painel de todas as empresas, e cada empresa vê o seu (aba **Painel**). Ele se atualiza sozinho.
+- **Agora:** vans em rota, vans sem sinal de GPS há mais de 2 min (em vermelho), embarques e entregas do dia, faltas (marcadas pelo motorista e avisadas pelos pais), viagens hoje e nos últimos 7 dias.
+- **Cadastro:** empresas, vans, motoristas (e motoristas por van), alunos (e alunos por van), escolas, responsáveis com login e % com notificação ativada.
+- **Pendências:** van sem motorista na escala, van sem paradas planejadas ou sem garagem, aluno sem van/escola/endereço/responsável, motorista fora da escala ou sem login. Cada pendência diz onde resolver.
+- **Por empresa** (só o admin geral): tabela comparando as empresas.

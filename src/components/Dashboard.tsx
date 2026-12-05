@@ -1,0 +1,135 @@
+import { useCallback, useEffect, useState } from 'react';
+import { supabase } from '../supabase';
+
+export type DashRow = {
+  company_id: string; company_name: string; active: boolean;
+  vans: number; drivers: number; students: number; schools: number; guardians: number; guardians_login: number; guardians_push: number;
+  trips_today: number; active_trips: number; gps_stale: number; boarded_today: number; dropped_today: number; absent_today: number; absences_notified: number;
+  trips_7d: number; vans_no_driver: number; vans_no_plan: number; vans_no_garage: number; students_no_route: number; students_no_school: number;
+  students_no_guardian: number; students_no_location: number; drivers_unassigned: number; drivers_no_login: number;
+};
+type K = Exclude<keyof DashRow, 'company_id' | 'company_name' | 'active'>;
+const sum = (l: DashRow[], k: K) => l.reduce((a, x) => a + x[k], 0);
+const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
+
+// O que precisa de atenção, com onde resolver.
+const ISSUES: { k: K; one: string; many: string; where: string; urgent?: boolean }[] = [
+  { k: 'gps_stale', one: 'van em rota sem sinal de GPS há mais de 2 min', many: 'vans em rota sem sinal de GPS há mais de 2 min', where: 'Ligar para o motorista', urgent: true },
+  { k: 'vans_no_driver', one: 'van sem motorista na escala', many: 'vans sem motorista na escala', where: 'Vans → Editar' },
+  { k: 'vans_no_plan', one: 'van com alunos e paradas não planejadas', many: 'vans com alunos e paradas não planejadas', where: 'Vans → Planejar paradas' },
+  { k: 'vans_no_garage', one: 'van sem ponto de partida', many: 'vans sem ponto de partida', where: 'Vans → Editar' },
+  { k: 'students_no_route', one: 'aluno sem van', many: 'alunos sem van', where: 'Alunos' },
+  { k: 'students_no_school', one: 'aluno sem escola', many: 'alunos sem escola', where: 'Alunos' },
+  { k: 'students_no_location', one: 'aluno sem endereço no mapa', many: 'alunos sem endereço no mapa', where: 'Alunos' },
+  { k: 'students_no_guardian', one: 'aluno sem responsável cadastrado', many: 'alunos sem responsável cadastrado', where: 'Alunos' },
+  { k: 'drivers_unassigned', one: 'motorista ativo fora da escala', many: 'motoristas ativos fora da escala', where: 'Vans → Editar' },
+  { k: 'drivers_no_login', one: 'motorista sem login', many: 'motoristas sem login', where: 'Motoristas → Editar' }
+];
+
+function Tile({ label, value, hint, tone }: { label: string; value: string | number; hint?: string; tone?: 'alert' | 'ok' }) {
+  return (
+    <div className={`stat${tone ? ` ${tone}` : ''}`} role="listitem">
+      <b>{value}</b><span>{label}</span>{hint && <small>{hint}</small>}
+    </div>
+  );
+}
+
+export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) {
+  const [rows, setRows] = useState<DashRow[] | null>(null);
+  const [at, setAt] = useState<Date | null>(null);
+  const load = useCallback(async () => {
+    const { data } = await supabase.rpc('dashboard');
+    setRows((data ?? []) as DashRow[]); setAt(new Date());
+  }, []);
+  useEffect(() => {
+    load();
+    const iv = setInterval(load, 30000);
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const soon = () => { clearTimeout(t); t = setTimeout(load, 1500); };
+    const ch = supabase.channel(`dash-${scope}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trips' }, soon)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'trip_events' }, soon)
+      .subscribe();
+    return () => { clearInterval(iv); clearTimeout(t); supabase.removeChannel(ch); };
+  }, [load, scope]);
+
+  if (!rows) return <div className="card muted">Carregando indicadores…</div>;
+  const all = rows;
+  const s = (k: K) => sum(all, k);
+  const issues = ISSUES.flatMap((i) => all.filter((r) => r[i.k] > 0).map((r) => ({ ...i, n: r[i.k], company: r.company_name })));
+  const absent = s('absent_today') + s('absences_notified');
+
+  return (
+    <section className="stack" aria-label="Painel de controle">
+      <div className="row between wrap">
+        <h2>Painel de controle</h2>
+        <span className="muted small">Atualizado às {at?.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
+      </div>
+
+      <div className="eyebrow">Agora</div>
+      <div className="stats" role="list">
+        <Tile label="Vans em rota" value={s('active_trips')} hint={`de ${s('vans')} vans`} />
+        <Tile label="Sem sinal de GPS" value={s('gps_stale')} tone={s('gps_stale') ? 'alert' : 'ok'} hint="em rota, sem posição há 2 min" />
+        <Tile label="Embarcaram hoje" value={s('boarded_today')} hint={`de ${s('students')} alunos`} />
+        <Tile label="Entregues na escola" value={s('dropped_today')} />
+        <Tile label="Faltas hoje" value={absent} hint={`${s('absences_notified')} avisadas pelos pais`} />
+        <Tile label="Viagens hoje" value={s('trips_today')} hint={`${s('trips_7d')} nos últimos 7 dias`} />
+      </div>
+
+      <div className="eyebrow">Cadastro</div>
+      <div className="stats" role="list">
+        {scope === 'platform' && <Tile label="Empresas ativas" value={all.filter((r) => r.active).length} hint={`${all.length} no total`} />}
+        <Tile label="Vans" value={s('vans')} />
+        <Tile label="Motoristas" value={s('drivers')} hint={s('vans') ? `${(s('drivers') / s('vans')).toFixed(1).replace('.', ',')} por van` : undefined} />
+        <Tile label="Alunos" value={s('students')} hint={s('vans') ? `${Math.round(s('students') / s('vans'))} por van` : undefined} />
+        <Tile label="Escolas" value={s('schools')} />
+        <Tile label="Responsáveis" value={s('guardians')} hint={`${pct(s('guardians_login'), s('guardians'))} com login`} />
+        <Tile label="Notificações ativas" value={pct(s('guardians_push'), s('guardians'))} hint={`${s('guardians_push')} de ${s('guardians')} responsáveis`} />
+      </div>
+
+      <div className="eyebrow">Pendências</div>
+      {issues.length === 0
+        ? <div className="notice">Nenhuma pendência de cadastro ou operação.</div>
+        : (
+          <div className="stack" style={{ gap: 8 }}>
+            {issues.map((i) => (
+              <div key={`${i.k}-${i.company}`} className="list-item">
+                <div className="dot" style={{ background: i.urgent ? 'var(--danger)' : 'var(--amber)' }} />
+                <div style={{ flex: 1 }}>
+                  <b>{i.n} {i.n === 1 ? i.one : i.many}</b>
+                  <div className="muted small">{scope === 'platform' ? `${i.company} · ` : ''}{i.where}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+      {scope === 'platform' && all.length > 0 && (
+        <>
+          <div className="eyebrow">Por empresa</div>
+          <div className="table-wrap">
+            <table className="dash">
+              <thead>
+                <tr><th>Empresa</th><th>Vans</th><th>Motoristas</th><th>Alunos</th><th>Escolas</th><th>Em rota</th><th>Viagens hoje</th><th>7 dias</th><th>Notificações</th><th>Pendências</th></tr>
+              </thead>
+              <tbody>
+                {all.map((r) => {
+                  const p = ISSUES.reduce((a, i) => a + (r[i.k] > 0 ? 1 : 0), 0);
+                  return (
+                    <tr key={r.company_id} className={r.active ? '' : 'off'}>
+                      <th scope="row">{r.company_name}{!r.active && <span className="muted small"> · inativa</span>}</th>
+                      <td>{r.vans}</td><td>{r.drivers}</td><td>{r.students}</td><td>{r.schools}</td>
+                      <td>{r.active_trips}</td><td>{r.trips_today}</td><td>{r.trips_7d}</td>
+                      <td>{pct(r.guardians_push, r.guardians)}</td>
+                      <td>{p ? <span className="pill warn">{p}</span> : <span className="pill ok">ok</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

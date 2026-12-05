@@ -7,10 +7,11 @@ import { PERIODS, periodsText, type Company, type Driver, type Guardian, type Pe
 import { buildPlan, feasible, optimize, planStats, predecessors, routeLine, stopKey, stopPoint, type Dir } from '../plan';
 import { geocode, hhmm, startOfToday } from '../lib';
 import { adminUsers } from '../api';
+import Dashboard from '../components/Dashboard';
 
 export default function Owner({ session }: { session: Session }) {
   const [company, setCompany] = useState<Company | null | undefined>(undefined);
-  const [tab, setTab] = useState<'live' | 'routes' | 'drivers' | 'schools' | 'students'>('live');
+  const [tab, setTab] = useState<'dash' | 'live' | 'routes' | 'drivers' | 'schools' | 'students'>('dash');
   const [schools, setSchools] = useState<School[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -52,12 +53,14 @@ export default function Owner({ session }: { session: Session }) {
     <div className="app wide">
       <TopBar title={company.name} />
       <nav className="tabs" aria-label="Seções">
+        <button className={`tab${tab === 'dash' ? ' on' : ''}`} onClick={() => setTab('dash')}>Painel</button>
         <button className={`tab${tab === 'live' ? ' on' : ''}`} onClick={() => setTab('live')}>Ao vivo</button>
         <button className={`tab${tab === 'routes' ? ' on' : ''}`} onClick={() => setTab('routes')}>Vans ({routes.length})</button>
         <button className={`tab${tab === 'drivers' ? ' on' : ''}`} onClick={() => setTab('drivers')}>Motoristas ({drivers.filter((d) => d.active).length})</button>
         <button className={`tab${tab === 'schools' ? ' on' : ''}`} onClick={() => setTab('schools')}>Escolas ({schools.length})</button>
         <button className={`tab${tab === 'students' ? ' on' : ''}`} onClick={() => setTab('students')}>Alunos ({students.length})</button>
       </nav>
+      {tab === 'dash' && <Dashboard scope="company" />}
       {tab === 'live' && <Live routes={routes} drivers={drivers} crew={crew} />}
       {tab === 'routes' && <RoutesTab company={company} routes={routes} students={students} schools={schools} drivers={drivers} crew={crew} reload={reload} />}
       {tab === 'drivers' && <DriversTab company={company} routes={routes} drivers={drivers} crew={crew} reload={reload} />}

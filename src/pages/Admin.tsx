@@ -4,11 +4,10 @@ import { TopBar } from '../App';
 import { adminUsers } from '../api';
 import MapView, { type Pin } from '../components/MapView';
 import { hhmm, startOfToday } from '../lib';
+import Dashboard, { type DashRow } from '../components/Dashboard';
 import type { Company } from '../types';
 
 type C = Company & { owner_email: string | null; owner_name: string | null; phone: string | null; active: boolean; created_at: string };
-type Stat = { company_id: string; vans: number; drivers: number; students: number; schools: number; guardians: number; active_trips: number };
-const sum = (l: Stat[], k: keyof Omit<Stat, 'company_id'>) => l.reduce((a, x) => a + x[k], 0);
 const empty = { name: '', owner_name: '', email: '', phone: '', password: '' };
 
 function LiveFleet({ companies }: { companies: C[] }) {
@@ -66,25 +65,9 @@ function LiveFleet({ companies }: { companies: C[] }) {
   );
 }
 
-function Totals({ companies, stats }: { companies: C[]; stats: Stat[] }) {
-  const tiles = [
-    ['Empresas', companies.filter((c) => c.active).length],
-    ['Vans', sum(stats, 'vans')],
-    ['Motoristas', sum(stats, 'drivers')],
-    ['Alunos', sum(stats, 'students')],
-    ['Responsáveis', sum(stats, 'guardians')],
-    ['Em rota agora', sum(stats, 'active_trips')]
-  ] as const;
-  return (
-    <div className="stats" role="list" aria-label="Números da plataforma">
-      {tiles.map(([k, v]) => <div key={k} className="stat" role="listitem"><b>{v}</b><span>{k}</span></div>)}
-    </div>
-  );
-}
-
 export default function Admin() {
   const [list, setList] = useState<C[]>([]);
-  const [stats, setStats] = useState<Record<string, Stat>>({});
+  const [stats, setStats] = useState<Record<string, DashRow>>({});
   const [f, setF] = useState(empty);
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState('');
@@ -96,8 +79,8 @@ export default function Admin() {
   async function load() {
     const { data } = await supabase.from('companies').select('*').order('created_at', { ascending: false });
     setList((data ?? []) as C[]);
-    const { data: st } = await supabase.rpc('platform_stats');
-    setStats(Object.fromEntries(((st ?? []) as Stat[]).map((x) => [x.company_id, x])));
+    const { data: st } = await supabase.rpc('dashboard');
+    setStats(Object.fromEntries(((st ?? []) as DashRow[]).map((x) => [x.company_id, x])));
   }
   useEffect(() => { load(); }, []);
 
@@ -123,7 +106,7 @@ export default function Admin() {
     <div className="app wide">
       <TopBar title="Administração" />
       <div className="row between wrap">
-        <h1>Empresas de transporte</h1>
+        <h1>Visão geral</h1>
         <button className="btn" onClick={() => { setOpen(!open); setErr(''); }}>{open ? 'Fechar' : '+ Nova empresa'}</button>
       </div>
       {msg && <div className="notice">{msg}</div>}
@@ -141,8 +124,9 @@ export default function Admin() {
           <button className="btn" disabled={busy}>{busy ? 'Criando…' : 'Criar empresa e login'}</button>
         </form>
       )}
-      <Totals companies={list} stats={Object.values(stats)} />
+      <Dashboard scope="platform" />
       <LiveFleet companies={list} />
+      <h2>Empresas de transporte</h2>
       {list.length === 0 && <div className="card muted">Nenhuma empresa cadastrada.</div>}
       {list.map((c) => (
         <div key={c.id} className="list-item">

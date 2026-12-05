@@ -71,3 +71,15 @@ input, select, textarea { min-height: 46px; padding: 10px 12px; border-radius: 8
 .stat { background: var(--raised); border: 1px solid var(--hairline); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
 .stat b { font-family: var(--display); font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .stat span { font-size: 13px; color: var(--ink-muted); }
+.stat small { font-size: 12px; color: var(--ink-muted); }
+.stat.alert { border-color: var(--danger); background: #FCEDEC; }
+.stat.alert b { color: var(--danger); }
+.pill.warn { background: #FFF6DC; color: #7A5600; border: 1px solid #EAD08A; }
+.pill.ok { background: #E3F2E9; color: var(--success); }
+.table-wrap { overflow-x: auto; background: var(--raised); border: 1px solid var(--hairline); border-radius: 14px; }
+table.dash { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+table.dash th, table.dash td { padding: 10px 12px; text-align: right; border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+table.dash th:first-child { text-align: left; }
+table.dash thead th { font-size: 12px; font-weight: 700; color: var(--ink-muted); }
+table.dash tbody tr:last-child > * { border-bottom: none; }
+table.dash tr.off { color: var(--ink-muted); }
