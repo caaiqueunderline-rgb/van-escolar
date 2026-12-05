@@ -19,9 +19,10 @@ function pinIcon(color: string, highlight?: boolean, num?: number | string, squa
   });
 }
 
-function Fit({ points, follow }: { points: [number, number][]; follow?: [number, number] | null }) {
+function Fit({ points, follow, fitKey }: { points: [number, number][]; follow?: [number, number] | null; fitKey: string }) {
   const map = useMap();
-  const key = points.map((p) => p.join(',')).join('|');
+  // Reenquadra só quando o conjunto de marcadores muda (não a cada movimento da van).
+  const key = fitKey;
   useEffect(() => {
     if (points.length === 1) map.setView(points[0], 15);
     else if (points.length > 1) map.fitBounds(L.latLngBounds(points), { padding: [30, 30], maxZoom: 16 });
@@ -54,7 +55,7 @@ export default function MapView({ pins = [], van, tall, onPick, follow, line }: 
           </Marker>
         ))}
         {van && <Marker position={[van.lat, van.lng]} icon={vanIcon} zIndexOffset={1000}><Tooltip>Van</Tooltip></Marker>}
-        <Fit points={pins.length ? pins.map((p) => [p.lat, p.lng] as [number, number]) : van ? [[van.lat, van.lng]] : []} follow={follow && van ? [van.lat, van.lng] : null} />
+        <Fit fitKey={pins.length ? pins.map((p) => p.id).join('|') : van ? 'van' : ''} points={pins.length ? pins.map((p) => [p.lat, p.lng] as [number, number]) : van ? [[van.lat, van.lng]] : []} follow={follow && van ? [van.lat, van.lng] : null} />
         {onPick && <ClickPicker onPick={onPick} />}
       </MapContainer>
     </div>

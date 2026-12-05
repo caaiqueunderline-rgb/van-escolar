@@ -2,10 +2,67 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../supabase';
 import { TopBar } from '../App';
 import { adminUsers } from '../api';
+import MapView, { type Pin } from '../components/MapView';
+import { hhmm, startOfToday } from '../lib';
 import type { Company } from '../types';
 
 type C = Company & { owner_email: string | null; owner_name: string | null; phone: string | null; active: boolean; created_at: string };
 const empty = { name: '', owner_name: '', email: '', phone: '', password: '' };
+
+function LiveFleet({ companies }: { companies: C[] }) {
+  const [trips, setTrips] = useState<any[]>([]);
+  const [routes, setRoutes] = useState<any[]>([]);
+  const [running, setRunning] = useState(0);
+  const [busy, setBusy] = useState(false);
+  async function load() {
+    const [t, r, d] = await Promise.all([
+      supabase.from('trips').select('*').eq('status', 'active').gte('started_at', startOfToday()),
+      supabase.from('routes').select('id, name, company_id, driver_name, van_plate'),
+      supabase.rpc('demo_running')
+    ]);
+    setTrips(t.data ?? []); setRoutes(r.data ?? []); setRunning(d.data ?? 0);
+  }
+  useEffect(() => {
+    load();
+    const ch = supabase.channel('admin-fleet').on('postgres_changes', { event: '*', schema: 'public', table: 'trips' }, (p) => {
+      const t = p.new as any;
+      setTrips((cur) => {
+        const others = cur.filter((x) => x.id !== t.id);
+        return t.status === 'active' ? [...others, t] : others;
+      });
+    }).subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, []);
+  async function start() { setBusy(true); await supabase.rpc('demo_start'); await load(); setBusy(false); }
+  async function stop() { setBusy(true); await supabase.rpc('demo_stop'); await load(); setBusy(false); }
+  const colors = ['#F2A900', '#1E7F46', '#2B6CB0', '#B3261E'];
+  const pins: Pin[] = trips.filter((t) => t.last_lat != null).map((t) => {
+    const r = routes.find((x) => x.id === t.route_id);
+    const ci = companies.findIndex((c) => c.id === r?.company_id);
+    const c = companies[ci];
+    return { id: t.id, lat: t.last_lat, lng: t.last_lng, num: r?.name?.match(/\d+/)?.[0] ?? 'V', color: colors[Math.max(0, ci) % colors.length],
+      label: `${c?.name ?? ''} · ${r?.name ?? 'Van'} · ${r?.driver_name ?? ''}${t.last_at ? ` · ${hhmm(t.last_at)}` : ''}` };
+  });
+  return (
+    <div className="card">
+      <div className="row between wrap">
+        <div>
+          <h2>Frota ao vivo</h2>
+          <p className="muted small">{trips.length} van{trips.length === 1 ? '' : 's'} em rota agora{running ? ` · simulação ativa (${running})` : ''}</p>
+        </div>
+        <div className="row wrap">
+          <button className="btn sm" onClick={start} disabled={busy}>{running ? 'Reiniciar simulação' : 'Iniciar simulação de apresentação'}</button>
+          {running > 0 && <button className="btn ghost sm" onClick={stop} disabled={busy}>Parar</button>}
+        </div>
+      </div>
+      <MapView pins={pins} tall />
+      <div className="row wrap small">
+        {companies.map((c, i) => <span key={c.id} className="row" style={{ gap: 6 }}><span className="dot" style={{ background: colors[i % colors.length] }} />{c.name}</span>)}
+      </div>
+      <p className="muted small">A simulação coloca as vans das empresas de demonstração para rodar a rota da ida: andam no mapa, marcam embarques (às vezes uma falta) e deixam os alunos nas escolas. Leva uns 10 minutos.</p>
+    </div>
+  );
+}
 
 export default function Admin() {
   const [list, setList] = useState<C[]>([]);
@@ -72,6 +129,7 @@ export default function Admin() {
           <button className="btn" disabled={busy}>{busy ? 'Criando…' : 'Criar empresa e login'}</button>
         </form>
       )}
+      <LiveFleet companies={list} />
       {list.length === 0 && <div className="card muted">Nenhuma empresa cadastrada.</div>}
       {list.map((c) => (
         <div key={c.id} className="list-item">
