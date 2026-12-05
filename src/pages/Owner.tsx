@@ -213,6 +213,7 @@ function Planner({ route, students, schools, onClose }: { route: Route; students
   const [info, setInfo] = useState('');
   const [line, setLine] = useState<[number, number][]>([]);
   const [saved, setSaved] = useState(false);
+  const [suggested, setSuggested] = useState<Partial<Record<Dir, PlanStop[]>>>({});
   const plan = plans[dir];
   const start = route.start_lat != null ? { lat: route.start_lat, lng: route.start_lng! } : null;
   const preds = predecessors(plan, students, dir);
@@ -229,6 +230,7 @@ function Planner({ route, students, schools, onClose }: { route: Route; students
     setBusy(true); setInfo(''); setSaved(false);
     const r = await optimize(plan, students, schools, dir, dir === 'ida' ? start : null);
     setPlans({ ...plans, [dir]: r.plan });
+    setSuggested({ ...suggested, [dir]: r.plan });
     setInfo(`Melhor ordem encontrada: cerca de ${r.km.toFixed(1)} km e ${r.minutes} min de direção${r.real ? '' : ' (estimativa em linha reta)'}.${r.missing ? ` ${r.missing} parada(s) sem endereço ficaram no fim.` : ''}`);
     setBusy(false);
   }
@@ -264,7 +266,19 @@ function Planner({ route, students, schools, onClose }: { route: Route; students
       <button className="btn big" onClick={run} disabled={busy || plan.length < 2}>{busy ? 'Calculando…' : 'Calcular melhor rota'}</button>
       {info && <div className="notice">{info}</div>}
       <MapView pins={pins} line={line} tall />
-      <p className="muted small">Ordem atual: ~{stats.km.toFixed(1)} km, ~{stats.minutes} min (estimativa). Ajuste com as setas se precisar.</p>
+      <p className="muted small">Ordem atual: ~{stats.km.toFixed(1)} km, ~{stats.minutes} min (estimativa). A sugestão é só um ponto de partida: a empresa pode mudar a ordem com as setas. O motorista não altera a ordem, só segue.</p>
+      {(() => {
+        const sug = suggested[dir];
+        if (!sug || sug.map(stopKey).join() === plan.map(stopKey).join()) return null;
+        const a = planStats(sug, students, schools, dir === 'ida' ? start : null);
+        const diff = stats.minutes - a.minutes;
+        return (
+          <div className="notice row between wrap">
+            <span>Você alterou a sugestão.{diff > 0 ? ` Esta ordem leva cerca de ${diff} min a mais.` : diff < 0 ? ` Esta ordem parece ${-diff} min mais rápida.` : ' O tempo estimado é parecido.'}</span>
+            <button className="btn ghost sm" onClick={() => setPlans({ ...plans, [dir]: sug })}>Voltar para a sugestão</button>
+          </div>
+        );
+      })()}
       <div className="stack" style={{ gap: 8 }}>
         {plan.map((s, i) => { const l = label(s); return (
           <div key={stopKey(s)} className="list-item">
