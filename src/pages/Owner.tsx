@@ -3,13 +3,14 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 import { TopBar } from '../App';
 import MapView, { type Pin } from '../components/MapView';
-import { PERIODS, periodsText, type Company, type Driver, type Guardian, type Period, type Invoice, type InvoiceStatus, type Lead, type LeadStatus, type PlanStop, type Route, type RouteDriver, type School, type Student, type Trip } from '../types';
+import { PERIODS, periodsText, type Company, type Driver, type Guardian, type Period, type Invoice, type InvoiceStatus, type PixInfo, type Lead, type LeadStatus, type PlanStop, type Route, type RouteDriver, type School, type Student, type Trip } from '../types';
 import { buildPlan, feasible, optimize, planStats, predecessors, routeLine, stopKey, stopPoint, type Dir } from '../plan';
 import { hhmm, km, startOfToday } from '../lib';
 import { adminUsers, payments } from '../api';
 import AddressPicker from '../components/AddressPicker';
 import Dashboard from '../components/Dashboard';
 import { NpsBadge } from '../components/Nps';
+import { INV_STATUS, PaymentsCrm, PixKeyFields, ReviewButtons, invoicePix, whatsappCharge } from '../components/Payments';
 
 export default function Owner({ session }: { session: Session }) {
   const [company, setCompany] = useState<Company | null | undefined>(undefined);
@@ -71,7 +72,7 @@ export default function Owner({ session }: { session: Session }) {
         <button className={`tab${tab === 'leads' ? ' on' : ''}`} onClick={() => setTab('leads')}>Interessados{leads.some((l) => l.status === 'novo') ? ` (${leads.filter((l) => l.status === 'novo').length} novos)` : ''}</button>
       </nav>
       {tab === 'dash' && <Dashboard scope="company" />}
-      {tab === 'billing' && <BillingTab company={company} />}
+      {tab === 'billing' && <BillingTab company={company} routes={routes} />}
       {tab === 'leads' && <LeadsTab company={company} routes={routes} schools={schools} leads={leads} reload={reload} />}
       {tab === 'live' && <Live routes={routes} drivers={drivers} crew={crew} />}
       {tab === 'routes' && <RoutesTab company={company} routes={routes} students={students} schools={schools} drivers={drivers} crew={crew} scores={scores} reload={reload} />}
@@ -132,7 +133,7 @@ function crewText(routeId: string, drivers: Driver[], crew: RouteDriver[]) {
   return list.length ? list.join(', ') : 'sem motorista na escala';
 }
 
-const emptyRoute = { name: '', address: '', lat: null as number | null, lng: null as number | null, van_plate: '' };
+const emptyRoute = { name: '', address: '', lat: null as number | null, lng: null as number | null, van_plate: '', pix: { pix_key: '', pix_key_type: null, pix_holder: '' } as PixInfo };
 
 function CrewEditor({ drivers, value, onChange }: { drivers: Driver[]; value: Record<string, Period[]>; onChange: (v: Record<string, Period[]>) => void }) {
   const active = drivers.filter((d) => d.active || value[d.id]);
@@ -171,14 +172,15 @@ function RoutesTab({ company, routes, students, schools, drivers, crew, scores, 
   function open(r?: Route) {
     setErr('');
     if (!r) { setF(emptyRoute); setTeam({}); setEditing('new'); return; }
-    setF({ name: r.name, address: r.start_address ?? '', lat: r.start_lat, lng: r.start_lng, van_plate: r.van_plate ?? '' });
+    setF({ name: r.name, address: r.start_address ?? '', lat: r.start_lat, lng: r.start_lng, van_plate: r.van_plate ?? '', pix: { pix_key: r.pix_key ?? '', pix_key_type: r.pix_key_type ?? null, pix_holder: r.pix_holder ?? '' } });
     setTeam(Object.fromEntries(crew.filter((c) => c.route_id === r.id).map((c) => [c.driver_id, c.periods])));
     setEditing(r.id);
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    const row = { company_id: company.id, name: f.name.trim(), start_address: f.address.trim() || null, start_lat: f.lat, start_lng: f.lng,
-      van_plate: f.van_plate.trim().toUpperCase() || null };
+    const row: Record<string, unknown> = { company_id: company.id, name: f.name.trim(), start_address: f.address.trim() || null, start_lat: f.lat, start_lng: f.lng,
+      van_plate: f.van_plate.trim().toUpperCase() || null,
+      ...(f.pix.pix_key_type && f.pix.pix_key?.trim() ? { pix_key: f.pix.pix_key.trim(), pix_key_type: f.pix.pix_key_type, pix_holder: f.pix.pix_holder?.trim() || null } : { pix_key: null, pix_key_type: null, pix_holder: null }) };
     const res = editing === 'new' ? await supabase.from('routes').insert(row).select('id').single() : await supabase.from('routes').update(row).eq('id', editing!).select('id').single();
     if (res.error || !res.data) { setErr('Não foi possível salvar.'); return; }
     const rid = res.data.id;
@@ -205,6 +207,9 @@ function RoutesTab({ company, routes, students, schools, drivers, crew, scores, 
       </div>
       <h3>Motoristas e turnos</h3>
       <CrewEditor drivers={drivers} value={team} onChange={setTeam} />
+      <h3>Pix desta van (opcional)</h3>
+      <p className="muted small">Se o motorista desta van recebe na própria chave, informe aqui. Em branco, os pais pagam na chave da empresa.</p>
+      <PixKeyFields optional value={f.pix} onChange={(pix) => setF({ ...f, pix })} />
       <h3>Ponto de partida (garagem)</h3>
       <AddressPicker value={{ address: f.address, lat: f.lat, lng: f.lng }} onChange={(v) => setF({ ...f, ...v })} />
       {err && <p className="error">{err}</p>}
@@ -318,21 +323,18 @@ function DriversTab({ company, routes, drivers, crew, reload }: { company: Compa
   );
 }
 
-const INV_STATUS: Record<InvoiceStatus, { label: string; cls: string }> = {
-  pendente: { label: 'A vencer', cls: 'pending' }, pago: { label: 'Pago', cls: 'ok' }, vencido: { label: 'Em atraso', cls: 'warn' },
-  cancelado: { label: 'Cancelada', cls: 'pending' }, erro: { label: 'Não gerada', cls: 'warn' }
-};
 const monthNow = () => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const dmy = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
 
-function BillingTab({ company }: { company: Company }) {
+function BillingTab({ company, routes }: { company: Company; routes: Route[] }) {
   const [co, setCo] = useState<any>(company);
   const [month, setMonth] = useState(monthNow());
   const [list, setList] = useState<Invoice[]>([]);
   const [status, setStatus] = useState<{ configured: boolean; env: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const [filter, setFilter] = useState<'todas' | 'atraso'>('todas');
+  const [filter, setFilter] = useState<'todas' | 'atraso' | 'crm'>('crm');
+  const [pixEdit, setPixEdit] = useState(false);
   const [acc, setAcc] = useState(false);
   const load = useCallback(async () => {
     const [c, i] = await Promise.all([
@@ -352,32 +354,22 @@ function BillingTab({ company }: { company: Company }) {
 
   async function generate() {
     setBusy(true); setMsg('');
+    if (!co.asaas_wallet_id) {
+      const { data, error } = await supabase.rpc('generate_invoices', { p_company: company.id, p_month: `${month}-01` });
+      setBusy(false);
+      setMsg(error ? error.message : data ? `${data} cobranças geradas. Os pais já veem a chave Pix e o valor no app.` : 'As cobranças deste mês já existiam (ou nenhum aluno tem mensalidade cadastrada).');
+      load(); return;
+    }
     const r = await payments({ action: 'generate', company_id: company.id, month });
     setBusy(false);
     setMsg(r.error ?? `${r.created} cobranças geradas${r.skipped ? `, ${r.skipped} já existiam` : ''}${r.errors ? `, ${r.errors} com problema (veja abaixo)` : ''}.`);
     load();
   }
-  async function pix(inv: Invoice) {
-    const r = await payments({ action: 'pix', invoice_id: inv.id });
-    if (r.error) { alert(r.error); return null; }
-    return r.payload as string;
-  }
   async function copyPix(inv: Invoice) {
-    const code = await pix(inv); if (!code) return;
+    const code = await invoicePix(inv); if (!code) { alert('Cadastre a chave Pix da empresa primeiro.'); return; }
     try { await navigator.clipboard.writeText(code); alert('Pix copia e cola copiado.'); } catch { prompt('Copie o código Pix:', code); }
   }
-  async function whatsapp(inv: Invoice) {
-    const code = inv.status === 'erro' ? null : await pix(inv);
-    const first = (inv.guardian_name ?? '').split(' ')[0];
-    const late = inv.status === 'vencido';
-    const text = `Olá${first ? `, ${first}` : ''}! Aqui é da ${co.name}. ` +
-      (late ? `A mensalidade da van de ${inv.student_name} (${brl(Number(inv.amount))}) venceu em ${dmy(inv.due_date)} e ainda não identificamos o pagamento.`
-            : `A mensalidade da van de ${inv.student_name} (${brl(Number(inv.amount))}) vence em ${dmy(inv.due_date)}.`) +
-      (code ? ` Para pagar, use o Pix copia e cola abaixo:\n\n${code}` : '') +
-      `\n\nSe já pagou, por favor desconsidere. Obrigado!`;
-    const d = (inv.guardian_phone ?? '').replace(/\D/g, '');
-    window.open(`https://wa.me/${d ? (d.length <= 11 ? '55' + d : d) : ''}?text=${encodeURIComponent(text)}`, '_blank');
-  }
+  const whatsapp = (inv: Invoice) => whatsappCharge(inv, co.name);
   async function cancel(inv: Invoice) {
     if (!confirm(`Cancelar a cobrança de ${inv.student_name}?`)) return;
     const r = await payments({ action: 'cancel', invoice_id: inv.id });
@@ -398,25 +390,25 @@ function BillingTab({ company }: { company: Company }) {
         <h2>Mensalidades</h2>
         <div className="row wrap">
           <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mês" style={{ width: 'auto' }} />
-          <button className="btn sm" onClick={generate} disabled={busy || !co.asaas_wallet_id}>{busy ? 'Gerando…' : 'Gerar cobranças do mês'}</button>
+          <button className="btn sm" onClick={generate} disabled={busy || (!co.asaas_wallet_id && !co.pix_key)}>{busy ? 'Gerando…' : 'Gerar cobranças do mês'}</button>
         </div>
       </div>
-      {status && !status.configured && <div className="notice">Pagamentos por Pix ainda não estão ligados na plataforma (falta a chave do Asaas). Você já pode cadastrar CPF dos responsáveis e mensalidades.</div>}
-      {status?.configured && status.env !== 'produção' && <div className="notice">Ambiente de <b>testes</b> do Asaas: nenhum dinheiro de verdade é cobrado.</div>}
-      {!co.asaas_wallet_id ? (
-        acc ? <SubaccountForm company={co} onDone={() => { setAcc(false); load(); }} onCancel={() => setAcc(false)} /> : (
-          <div className="card amber">
-            <b>Cadastre a conta de recebimento</b>
-            <p className="small" style={{ margin: 0 }}>Os pais pagam por Pix e o dinheiro cai direto na conta da sua empresa no Asaas, já descontada a taxa da plataforma. O cadastro é feito uma vez.</p>
-            <button className="btn dark" onClick={() => setAcc(true)} disabled={!status?.configured}>Cadastrar conta de recebimento</button>
-          </div>
-        )
-      ) : (
-        <p className="muted small">Conta de recebimento: {co.asaas_status ?? 'ativa'}{co.cpf_cnpj ? ` · documento final ${co.cpf_cnpj.slice(-4)}` : ''} ·
-          vencimento todo dia <select value={co.due_day ?? 10} onChange={(e) => saveDueDay(Number(e.target.value))} style={{ width: 'auto', display: 'inline-block', minHeight: 32, padding: '2px 8px' }}>
-            {Array.from({ length: 28 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}</select>
-        </p>
-      )}
+      {!co.asaas_wallet_id && (pixEdit || !co.pix_key ? <PixKeyCard company={co} onDone={() => { setPixEdit(false); load(); }} onCancel={co.pix_key ? () => setPixEdit(false) : undefined} /> : (
+        <p className="muted small">Recebimento por Pix direto: <b>{co.pix_key}</b>{co.pix_holder ? ` (${co.pix_holder})` : ''} · <button className="linkbtn" onClick={() => setPixEdit(true)}>alterar</button>
+          {' '}· o pai paga, anexa o comprovante e você (ou o motorista) confirma. Cada van pode ter chave própria em Vans.</p>
+      ))}
+      {co.asaas_wallet_id ? (
+        <p className="muted small">Recebimento automático pelo Asaas: {co.asaas_status ?? 'ativa'}{co.cpf_cnpj ? ` · documento final ${co.cpf_cnpj.slice(-4)}` : ''}</p>
+      ) : status?.configured && (acc ? <SubaccountForm company={co} onDone={() => { setAcc(false); load(); }} onCancel={() => setAcc(false)} /> : (
+        <details className="card">
+          <summary><b>Quer baixa automática?</b> <span className="muted small">Pix pelo Asaas, sem conferir comprovante</span></summary>
+          <p className="small">Os pais pagam por Pix com QR Code e o pagamento é confirmado sozinho. O dinheiro cai na conta da sua empresa no Asaas, descontada a taxa da plataforma.</p>
+          <button className="btn dark" onClick={() => setAcc(true)}>Cadastrar conta de recebimento</button>
+        </details>
+      ))}
+      {status?.configured && status.env !== 'produção' && co.asaas_wallet_id && <div className="notice">Ambiente de <b>testes</b> do Asaas: nenhum dinheiro de verdade é cobrado.</div>}
+      <p className="muted small">Vencimento todo dia <select value={co.due_day ?? 10} onChange={(e) => saveDueDay(Number(e.target.value))} style={{ width: 'auto', display: 'inline-block', minHeight: 32, padding: '2px 8px' }}>
+        {Array.from({ length: 28 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}</select></p>
       {msg && <div className="notice">{msg}</div>}
       <div className="stats" role="list">
         <div className="stat" role="listitem"><b>{brl(sum(['pendente', 'pago', 'vencido']))}</b><span>Total do mês</span><small>{active.length} cobranças</small></div>
@@ -426,11 +418,13 @@ function BillingTab({ company }: { company: Company }) {
         {fee != null && <div className="stat" role="listitem"><b>{brl(sum(['pago']) * (1 - Number(fee) / 100))}</b><span>Líquido para a empresa</span><small>taxa da plataforma {String(fee).replace('.', ',')}%</small></div>}
       </div>
       <div className="seg" role="radiogroup" aria-label="Mostrar">
+        <button type="button" role="radio" aria-checked={filter === 'crm'} className={filter === 'crm' ? 'on' : ''} onClick={() => setFilter('crm')}>Controle por família</button>
         <button type="button" role="radio" aria-checked={filter === 'todas'} className={filter === 'todas' ? 'on' : ''} onClick={() => setFilter('todas')}>Cobranças do mês</button>
         <button type="button" role="radio" aria-checked={filter === 'atraso'} className={filter === 'atraso' ? 'on' : ''} onClick={() => setFilter('atraso')}>Inadimplentes ({overdue.length})</button>
       </div>
-      {shown.length === 0 && <div className="card muted">{filter === 'atraso' ? 'Nenhuma mensalidade em atraso.' : 'Nenhuma cobrança neste mês. Toque em "Gerar cobranças do mês".'}</div>}
-      {shown.map((i) => (
+      {filter === 'crm' && <PaymentsCrm companyId={company.id} routes={routes} companyName={co.name} />}
+      {filter !== 'crm' && shown.length === 0 && <div className="card muted">{filter === 'atraso' ? 'Nenhuma mensalidade em atraso.' : 'Nenhuma cobrança neste mês. Toque em "Gerar cobranças do mês".'}</div>}
+      {filter !== 'crm' && shown.map((i) => (
         <div key={i.id} className="list-item wrap">
           <div style={{ flex: '1 1 220px' }}>
             <b>{i.student_name}</b>
@@ -441,15 +435,37 @@ function BillingTab({ company }: { company: Company }) {
           <span className={`pill ${INV_STATUS[i.status].cls}`}>{INV_STATUS[i.status].label}</span>
           {(i.status === 'pendente' || i.status === 'vencido') && (
             <div className="row wrap">
+              <ReviewButtons inv={i} onDone={load} />
               <button className="btn sm" onClick={() => whatsapp(i)}>{i.status === 'vencido' ? 'Cobrar no WhatsApp' : 'Enviar no WhatsApp'}</button>
               <button className="btn ghost sm" onClick={() => copyPix(i)}>Copiar Pix</button>
               <button className="btn ghost sm" onClick={() => cancel(i)}>Cancelar</button>
             </div>
           )}
+          {(i.status === 'em_analise' || i.status === 'pago') && <ReviewButtons inv={i} onDone={load} />}
         </div>
       ))}
       <p className="muted small">O botão do WhatsApp abre a conversa com o responsável e uma mensagem pronta com o valor, o vencimento e o Pix copia e cola. Nada é enviado sozinho: você confere e toca em enviar.</p>
     </div>
+  );
+}
+
+function PixKeyCard({ company, onDone, onCancel }: { company: any; onDone: () => void; onCancel?: () => void }) {
+  const [v, setV] = useState({ pix_key: company.pix_key ?? '', pix_key_type: company.pix_key_type ?? null, pix_holder: company.pix_holder ?? company.name ?? '' });
+  const [err, setErr] = useState('');
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!v.pix_key_type || !v.pix_key.trim()) { setErr('Escolha o tipo e informe a chave.'); return; }
+    const { error } = await supabase.from('companies').update({ pix_key: v.pix_key.trim(), pix_key_type: v.pix_key_type, pix_holder: v.pix_holder.trim() || null }).eq('id', company.id);
+    if (error) setErr(error.message); else onDone();
+  }
+  return (
+    <form className="card amber" onSubmit={save}>
+      <b>Chave Pix para receber as mensalidades</b>
+      <p className="small" style={{ margin: 0 }}>Sem custo e sem intermediário: o pai vê a chave e o valor no app, paga pelo banco dele e anexa o comprovante. Você ou o motorista conferem e confirmam.</p>
+      <PixKeyFields value={v} onChange={(x) => setV({ ...x, pix_key: x.pix_key ?? '', pix_holder: x.pix_holder ?? '' })} />
+      {err && <p className="error small">{err}</p>}
+      <div className="row wrap"><button className="btn dark">Salvar chave</button>{onCancel && <button type="button" className="btn ghost" onClick={onCancel}>Cancelar</button>}</div>
+    </form>
   );
 }
 

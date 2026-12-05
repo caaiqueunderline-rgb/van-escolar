@@ -1,8 +1,11 @@
-export type Company = { id: string; name: string; owner_id: string };
+export type PixKeyType = 'cpf' | 'cnpj' | 'email' | 'telefone' | 'aleatoria';
+export type PixInfo = { pix_key: string | null; pix_key_type: PixKeyType | null; pix_holder: string | null };
+export type Company = { id: string; name: string; owner_id: string } & Partial<PixInfo>;
 export type Route = {
   id: string; company_id: string; name: string; van_plate: string | null;
   start_address: string | null; start_lat: number | null; start_lng: number | null;
   plan_ida: PlanStop[] | null; plan_volta: PlanStop[] | null;
+  pix_key?: string | null; pix_key_type?: PixKeyType | null; pix_holder?: string | null;
 };
 export type PlanStop = { type: 'pickup'; student_id: string } | { type: 'school'; school_id: string };
 export type School = { id: string; company_id: string; name: string; address: string | null; lat: number | null; lng: number | null; entry_time: string | null; exit_time: string | null };
@@ -36,9 +39,11 @@ export type VanOffer = {
   route_id: string; company_id: string; company_name: string; company_phone: string | null; van_name: string; school_name: string;
   detour_km: number; price_min: number | null; price_avg: number | null; price_max: number | null; pickup_time: string; entry_time: string; riders: number; nps: number | null; nps_count: number;
 };
-export type InvoiceStatus = 'pendente' | 'pago' | 'vencido' | 'cancelado' | 'erro';
+export type InvoiceStatus = 'pendente' | 'em_analise' | 'pago' | 'vencido' | 'cancelado' | 'erro';
 export type Invoice = {
   id: string; company_id: string; student_id: string | null; guardian_id: string | null; student_name: string; guardian_name: string | null;
   guardian_phone: string | null; month: string; due_date: string; amount: number; fee_percent: number; status: InvoiceStatus; error: string | null;
   asaas_payment_id: string | null; pix_payload: string | null; pix_expires_at: string | null; paid_at: string | null; net_value: number | null;
+  route_id: string | null; pix_key: string | null; pix_key_type: PixKeyType | null; pix_holder: string | null;
+  proof_path: string | null; proof_at: string | null; paid_method: 'pix_asaas' | 'pix_manual' | 'dinheiro' | 'outro' | null; review_note: string | null;
 };

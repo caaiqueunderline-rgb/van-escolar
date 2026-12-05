@@ -64,7 +64,7 @@ async function generate(companyId: string, month: string) {
   if (due < today) { const d = new Date(); d.setDate(d.getDate() + 3); due = spDate(d); }
   const label = new Date(y, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
 
-  const { data: students } = await db.from('students').select('id, name, monthly_fee, student_guardians(*)').eq('company_id', companyId).gt('monthly_fee', 0);
+  const { data: students } = await db.from('students').select('id, name, monthly_fee, route_id, student_guardians(*)').eq('company_id', companyId).gt('monthly_fee', 0);
   const { data: existing } = await db.from('invoices').select('*').eq('company_id', companyId).eq('month', monthStart);
   const out = { created: 0, skipped: 0, errors: 0 };
   for (const s of students ?? []) {
@@ -72,7 +72,7 @@ async function generate(companyId: string, month: string) {
     if (prev && prev.status !== 'erro') { out.skipped++; continue; }
     const gs = (s.student_guardians ?? []) as any[];
     const g = gs.find((x) => x.payer && x.cpf) ?? gs.find((x) => x.cpf) ?? gs.find((x) => x.payer) ?? gs[0];
-    const base = { company_id: companyId, student_id: s.id, guardian_id: g?.id ?? null, student_name: s.name, guardian_name: g?.name ?? null,
+    const base = { company_id: companyId, student_id: s.id, route_id: s.route_id ?? null, paid_method: null, guardian_id: g?.id ?? null, student_name: s.name, guardian_name: g?.name ?? null,
       guardian_phone: g?.phone ?? null, month: monthStart, due_date: due, amount: s.monthly_fee, fee_percent: fee, updated_at: new Date().toISOString() };
     const { data: inv } = await db.from('invoices').upsert({ ...base, status: 'pendente', error: null }, { onConflict: 'student_id,month' }).select().single();
     try {
@@ -108,7 +108,7 @@ async function webhook(req: Request) {
   if (status) {
     await db.from('invoices').update({
       status, updated_at: new Date().toISOString(),
-      ...(status === 'pago' ? { paid_at: p.clientPaymentDate || p.paymentDate ? new Date(p.clientPaymentDate ?? p.paymentDate).toISOString() : new Date().toISOString(), net_value: p.netValue ?? null } : {})
+      ...(status === 'pago' ? { paid_method: 'pix_asaas', paid_at: p.clientPaymentDate || p.paymentDate ? new Date(p.clientPaymentDate ?? p.paymentDate).toISOString() : new Date().toISOString(), net_value: p.netValue ?? null } : {})
     }).eq('asaas_payment_id', p.id);
   }
   return json({ ok: true });

@@ -154,3 +154,10 @@ No Asaas (Integrações → Webhooks), aponte para `https://jgwpcsttkfvjzzbvvkim
 - O webhook sem o token certo é recusado (403).
 - O dono da empresa não consegue trocar a carteira do Asaas nem o próprio status (gatilho no banco).
 - O pai só vê e paga as cobranças do próprio filho.
+
+## Mensalidades com Pix direto e comprovante (sem gateway)
+- **Empresa → Mensalidades:** cadastre a chave Pix (tipo, chave, nome de quem recebe) e toque em "Gerar cobranças do mês". Cada van pode ter chave própria (Vans → editar → Pix desta van).
+- **Pai:** vê valor, chave e um Pix copia e cola já com o valor (BR Code gerado no aparelho). Paga pelo banco e anexa o comprovante (foto ou PDF, até 5 MB, bucket privado `comprovantes`).
+- **Empresa ou motorista da van:** "Ver comprovante" → Confirmar ou Recusar (com motivo, que o pai vê). Também "Recebi em dinheiro" e "Desfazer baixa".
+- **Controle por família (CRM):** últimos 6 meses por aluno, meses em atraso, valor devido, último pagamento, cobrança pronta no WhatsApp. Indicadores: adimplência do mês, recebido, em atraso, famílias devendo 1/2/3+ meses, comprovantes para conferir e tabela por van. O motorista vê o mesmo, limitado às vans dele, na aba Pagamentos do app.
+- Se a empresa ativar o Asaas, as cobranças passam a ter baixa automática; sem Asaas tudo funciona com a chave Pix.

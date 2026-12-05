@@ -7,6 +7,7 @@ import NavLauncher, { type NavStop } from '../components/NavLauncher';
 import { periodsText, type Absence, type EventType, type Period, type PlanStop, type Route, type School, type Student, type Trip, type TripEvent } from '../types';
 import { buildPlan, stopKey, stopPoint } from '../plan';
 import { APK_URL, isAndroidWeb, isNative, startLocation } from '../geo';
+import { PaymentsCrm } from '../components/Payments';
 import { hhmm, km, startOfToday, statusFromEvents, statusLabel, todayISO } from '../lib';
 
 const PUSH_EVERY_MS = 5000;
@@ -16,6 +17,8 @@ export default function Driver({ session }: { session: Session }) {
   const [routes, setRoutes] = useState<(Route & { periods: Period[] })[] | null>(null);
   const [me, setMe] = useState<{ name: string } | null>(null);
   const [routeId, setRouteId] = useState<string>(() => localStorage.getItem('driver.route') ?? '');
+  const [view, setView] = useState<'trip' | 'pay'>('trip');
+  const [coName, setCoName] = useState('');
 
   useEffect(() => {
     (async () => {
@@ -27,6 +30,7 @@ export default function Driver({ session }: { session: Session }) {
       const list = ((data ?? []) as any[]).filter((x) => x.routes).map((x) => ({ ...x.routes, periods: x.periods }))
         .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
       setRoutes(list);
+      if (list[0]) supabase.from('companies').select('name').eq('id', list[0].company_id).maybeSingle().then(({ data }) => setCoName(data?.name ?? ''));
       if (list.length && !list.some((r) => r.id === routeId)) setRouteId(list[0].id);
     })();
   }, [email]);
@@ -53,7 +57,15 @@ export default function Driver({ session }: { session: Session }) {
         </label>
       )}
       {route && routes.length === 1 && <p className="muted small">{route.name} · você dirige: {periodsText(route.periods)}</p>}
-      {route && <RouteRunner key={route.id} route={route} userId={session.user.id} driverName={me?.name ?? null} />}
+      {routes.length > 0 && (
+        <div className="seg" role="radiogroup" aria-label="Tela">
+          <button type="button" role="radio" aria-checked={view === 'trip'} className={view === 'trip' ? 'on' : ''} onClick={() => setView('trip')}>Viagem</button>
+          <button type="button" role="radio" aria-checked={view === 'pay'} className={view === 'pay' ? 'on' : ''} onClick={() => setView('pay')}>Pagamentos</button>
+        </div>
+      )}
+      {view === 'pay' && routes.length > 0 && <PaymentsCrm routeIds={routes.map((r) => r.id)} routes={routes} companyName={coName || 'van escolar'} />}
+      {/* A viagem continua montada (GPS ligado) enquanto o motorista olha os pagamentos. */}
+      {route && <div hidden={view !== 'trip'}><RouteRunner key={route.id} route={route} userId={session.user.id} driverName={me?.name ?? null} /></div>}
     </div>
   );
 }
