@@ -1,6 +1,9 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { BackgroundGeolocationPlugin } from '@capacitor-community/background-geolocation';
 
+export const SITE_URL = 'https://caaiqueunderline-rgb.github.io/van-escolar/';
+export const APK_URL = 'https://github.com/caaiqueunderline-rgb/van-escolar/releases/download/app-android/van-escolar.apk';
+export const isAndroidWeb = !Capacitor.isNativePlatform() && /android/i.test(navigator.userAgent);
 export const isNative = Capacitor.isNativePlatform();
 const BackgroundGeolocation = registerPlugin<BackgroundGeolocationPlugin>('BackgroundGeolocation');
 

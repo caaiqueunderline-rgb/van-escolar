@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useNavigate, Link } from 'react-router-dom';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { disablePushOnThisDevice } from './push';
+import { isNative, openExternal, SITE_URL } from './geo';
 import Login from './pages/Login';
 import Owner from './pages/Owner';
 import Driver from './pages/Driver';
@@ -25,7 +26,22 @@ export function TopBar({ title }: { title?: string }) {
   );
 }
 
+// O aplicativo instalado (APK) é só do motorista; os demais perfis usam o navegador.
+function OnlyDriversHere() {
+  return (
+    <div className="app">
+      <TopBar />
+      <div className="card">
+        <h2>Este aplicativo é do motorista</h2>
+        <p className="muted">Administração, empresas e responsáveis usam o Van Escolar pelo navegador (Chrome, Safari), no celular ou no computador.</p>
+        <button className="btn" onClick={() => openExternal(SITE_URL)}>Abrir no navegador</button>
+      </div>
+    </div>
+  );
+}
+
 function Home({ roles }: { roles: Roles }) {
+  if (isNative) return roles.driver ? <Navigate to="/motorista" replace /> : <OnlyDriversHere />;
   const n = Number(roles.admin) + Number(roles.owner) + Number(roles.driver) + Number(roles.parent);
   if (n === 1) return <Navigate to={roles.admin ? '/admin' : roles.owner ? '/dono' : roles.driver ? '/motorista' : '/pais'} replace />;
   return (
@@ -79,10 +95,10 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Home roles={roles!} />} />
-      <Route path="/admin" element={<Admin />} />
-      <Route path="/dono" element={<Owner session={session} />} />
+      {!isNative && <Route path="/admin" element={<Admin />} />}
+      {!isNative && <Route path="/dono" element={<Owner session={session} />} />}
       <Route path="/motorista" element={<Driver session={session} />} />
-      <Route path="/pais" element={<Parent session={session} />} />
+      {!isNative && <Route path="/pais" element={<Parent session={session} />} />}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

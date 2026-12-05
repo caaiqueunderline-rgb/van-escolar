@@ -71,3 +71,16 @@ O admin geral vê o painel de todas as empresas, e cada empresa vê o seu (aba *
 - **Cadastro:** empresas, vans, motoristas (e motoristas por van), alunos (e alunos por van), escolas, responsáveis com login e % com notificação ativada.
 - **Pendências:** van sem motorista na escala, van sem paradas planejadas ou sem garagem, aluno sem van/escola/endereço/responsável, motorista fora da escala ou sem login. Cada pendência diz onde resolver.
 - **Por empresa** (só o admin geral): tabela comparando as empresas.
+
+## Onde cada perfil usa
+
+| Perfil | Como acessa |
+|---|---|
+| Admin geral | Navegador (celular ou computador) |
+| Empresa | Navegador (celular ou computador) |
+| Responsáveis | Navegador. No Android dá para instalar na tela inicial; no iPhone, pelo Safari mesmo* |
+| Motorista | Aplicativo Android (APK), para o GPS continuar enquanto usa o Waze ou o Maps |
+
+\* No iPhone, as notificações só chegam se o responsável adicionar à Tela de Início (exigência da Apple). O app avisa isso na hora de ativar as notificações.
+
+O APK abre só a área do motorista. Se outro perfil entrar nele, o app manda abrir no navegador.

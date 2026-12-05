@@ -6,7 +6,7 @@ import MapView, { type Pin } from '../components/MapView';
 import NavLauncher, { type NavStop } from '../components/NavLauncher';
 import { periodsText, type Absence, type EventType, type Period, type PlanStop, type Route, type School, type Student, type Trip, type TripEvent } from '../types';
 import { buildPlan, stopKey, stopPoint } from '../plan';
-import { isNative, startLocation } from '../geo';
+import { APK_URL, isAndroidWeb, isNative, startLocation } from '../geo';
 import { hhmm, km, startOfToday, statusFromEvents, statusLabel, todayISO } from '../lib';
 
 const PUSH_EVERY_MS = 5000;
@@ -37,6 +37,13 @@ export default function Driver({ session }: { session: Session }) {
   return (
     <div className="app">
       <TopBar />
+      {isAndroidWeb && (
+        <div className="card amber">
+          <b>Use o aplicativo do motorista</b>
+          <p className="small" style={{ margin: 0 }}>No navegador, a localização para quando você abre o Waze ou o Maps. No aplicativo ela continua sendo enviada aos pais.</p>
+          <a className="btn dark" href={APK_URL}>Baixar o aplicativo (Android)</a>
+        </div>
+      )}
       {routes.length === 0 && <div className="card">Você ainda não está escalado em nenhuma van (<b>{email}</b>). Peça à empresa para colocar você na escala da van.</div>}
       {routes.length > 1 && (
         <label>Van
