@@ -9,6 +9,7 @@ import { hhmm, km, startOfToday } from '../lib';
 import { adminUsers } from '../api';
 import AddressPicker from '../components/AddressPicker';
 import Dashboard from '../components/Dashboard';
+import { NpsBadge } from '../components/Nps';
 
 export default function Owner({ session }: { session: Session }) {
   const [company, setCompany] = useState<Company | null | undefined>(undefined);
@@ -20,6 +21,7 @@ export default function Owner({ session }: { session: Session }) {
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [crew, setCrew] = useState<RouteDriver[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [scores, setScores] = useState<Record<string, { nps: number | null; answers: number; answers_month: number }>>({});
 
   useEffect(() => {
     supabase.from('companies').select('*').eq('owner_id', session.user.id).order('created_at').limit(1)
@@ -40,6 +42,8 @@ export default function Owner({ session }: { session: Session }) {
     setCrew((rd.data ?? []) as RouteDriver[]);
     const ld = await supabase.from('leads').select('*').eq('company_id', company.id).order('created_at', { ascending: false });
     setLeads((ld.data ?? []) as Lead[]);
+    const rs = await supabase.rpc('route_scores');
+    setScores(Object.fromEntries(((rs.data ?? []) as any[]).map((x) => [x.route_id, x])));
     const ids = (s.data ?? []).map((x) => x.id);
     if (ids.length) {
       const g = await supabase.from('student_guardians').select('*').in('student_id', ids);
@@ -68,7 +72,7 @@ export default function Owner({ session }: { session: Session }) {
       {tab === 'dash' && <Dashboard scope="company" />}
       {tab === 'leads' && <LeadsTab company={company} routes={routes} schools={schools} leads={leads} reload={reload} />}
       {tab === 'live' && <Live routes={routes} drivers={drivers} crew={crew} />}
-      {tab === 'routes' && <RoutesTab company={company} routes={routes} students={students} schools={schools} drivers={drivers} crew={crew} reload={reload} />}
+      {tab === 'routes' && <RoutesTab company={company} routes={routes} students={students} schools={schools} drivers={drivers} crew={crew} scores={scores} reload={reload} />}
       {tab === 'drivers' && <DriversTab company={company} routes={routes} drivers={drivers} crew={crew} reload={reload} />}
       {tab === 'schools' && <SchoolsTab company={company} schools={schools} students={students} reload={reload} />}
       {tab === 'students' && <StudentsTab company={company} routes={routes} schools={schools} students={students} guardians={guardians} reload={reload} />}
@@ -156,7 +160,7 @@ function CrewEditor({ drivers, value, onChange }: { drivers: Driver[]; value: Re
   );
 }
 
-function RoutesTab({ company, routes, students, schools, drivers, crew, reload }: { company: Company; routes: Route[]; students: Student[]; schools: School[]; drivers: Driver[]; crew: RouteDriver[]; reload: () => void }) {
+function RoutesTab({ company, routes, students, schools, drivers, crew, scores, reload }: { company: Company; routes: Route[]; students: Student[]; schools: School[]; drivers: Driver[]; crew: RouteDriver[]; scores: Record<string, { nps: number | null; answers: number; answers_month: number }>; reload: () => void }) {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [planning, setPlanning] = useState<Route | null>(null);
   const [f, setF] = useState(emptyRoute);
@@ -222,6 +226,7 @@ function RoutesTab({ company, routes, students, schools, drivers, crew, reload }
               <b>{r.name}</b>
               <div className="muted small">{st.length} alunos · {sc} escola{sc === 1 ? '' : 's'}{r.van_plate ? ` · ${r.van_plate}` : ''}</div>
               <div className="muted small">Motoristas: {crewText(r.id, drivers, crew)}</div>
+              <div style={{ marginTop: 4 }}><NpsBadge nps={scores[r.id]?.nps} count={scores[r.id]?.answers ?? 0} small /></div>
               <div className="muted small">{r.plan_ida || r.plan_volta ? 'Paradas planejadas' : 'Paradas ainda não planejadas'}</div>
             </div>
             <div className="row">

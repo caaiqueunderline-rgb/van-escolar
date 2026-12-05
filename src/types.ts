@@ -34,5 +34,5 @@ export type Lead = {
 };
 export type VanOffer = {
   route_id: string; company_id: string; company_name: string; company_phone: string | null; van_name: string; school_name: string;
-  detour_km: number; price_min: number | null; price_avg: number | null; price_max: number | null; pickup_time: string; entry_time: string; riders: number;
+  detour_km: number; price_min: number | null; price_avg: number | null; price_max: number | null; pickup_time: string; entry_time: string; riders: number; nps: number | null; nps_count: number;
 };

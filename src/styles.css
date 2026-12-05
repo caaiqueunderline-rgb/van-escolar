@@ -83,8 +83,23 @@ table.dash th:first-child { text-align: left; }
 table.dash thead th { font-size: 12px; font-weight: 700; color: var(--ink-muted); }
 table.dash tbody tr:last-child > * { border-bottom: none; }
 table.dash tr.off { color: var(--ink-muted); }
-.seg { display: inline-flex; background: #EFEBE2; border-radius: 999px; padding: 4px; gap: 4px; justify-self: start; }
+.seg { display: inline-flex; flex-wrap: wrap; background: #EFEBE2; border-radius: 20px; padding: 4px; gap: 4px; justify-self: start; }
 .seg button { border: none; background: transparent; font: 600 14px var(--sans); color: var(--ink-muted); padding: 8px 16px; border-radius: 999px; cursor: pointer; min-height: 36px; }
 .seg button.on { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .stat.ok { border-color: #BFE0CB; background: #F1F9F4; }
 .stat.ok b { color: var(--success); }
+.nps { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 5px 10px; border-radius: 999px; white-space: nowrap; }
+.nps.sm { font-size: 12px; padding: 3px 8px; }
+.nps.great, .nps.good { background: #E3F2E9; color: var(--success); }
+.nps.ok { background: #FFF6DC; color: #7A5600; }
+.nps.bad { background: #FCEDEC; color: var(--danger); }
+.nps.none { background: #EFEBE2; color: var(--ink-muted); }
+.nps-scale { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 4px; }
+.nps-scale button { min-height: 44px; border-radius: 10px; border: 1px solid var(--hairline); background: var(--raised); font: 700 15px var(--sans); cursor: pointer; padding: 0; }
+.nps-scale button.d.on { background: var(--danger); color: #fff; border-color: var(--danger); }
+.nps-scale button.p.on { background: var(--amber); color: var(--ink); border-color: var(--amber); }
+.nps-scale button.r.on { background: var(--success); color: #fff; border-color: var(--success); }
+textarea { width: 100%; font: inherit; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--hairline); background: var(--raised); resize: vertical; }
+.num.det { background: var(--danger); color: #fff; }
+.num.pas { background: var(--amber); color: var(--ink); }
+.num.pro { background: var(--success); color: #fff; }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../supabase';
+import { NpsBadge, npsLabel } from './Nps';
 
 export type DashRow = {
   company_id: string; company_name: string; active: boolean;
@@ -9,8 +10,9 @@ export type DashRow = {
   trips_7d: number; vans_no_driver: number; vans_no_plan: number; vans_no_garage: number; students_no_route: number; students_no_school: number;
   students_no_guardian: number; students_no_location: number; drivers_unassigned: number; drivers_no_login: number;
   fees_total: number; fees_avg: number | null; students_no_fee: number; leads_new: number; leads_total: number;
+  nps: number | null; nps_answers: number; reviews_month: number;
 };
-type K = Exclude<keyof DashRow, 'company_id' | 'company_name' | 'active' | 'fees_avg'>;
+type K = Exclude<keyof DashRow, 'company_id' | 'company_name' | 'active' | 'fees_avg' | 'nps'>;
 const sum = (l: DashRow[], k: K) => l.reduce((a, x) => a + Number(x[k] ?? 0), 0);
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -73,6 +75,33 @@ const ISSUES: { k: K; one: string; many: string; where: string; urgent?: boolean
   { k: 'drivers_no_login', one: 'motorista sem login', many: 'motoristas sem login', where: 'Motoristas → Editar' }
 ];
 
+// Últimos comentários das avaliações (sem identificar o responsável).
+function Comments() {
+  const [list, setList] = useState<{ route_id: string; month: string; score: number; comment: string; updated_at: string }[]>([]);
+  const [vans, setVans] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    supabase.rpc('company_reviews', { p_limit: 30 }).then(({ data }) => setList((data ?? []) as any[]));
+    supabase.from('routes').select('id, name, companies(name)').then(({ data }) => setVans(Object.fromEntries(((data ?? []) as any[]).map((r) => [r.id, `${r.companies?.name ? r.companies.name + ' · ' : ''}${r.name}`]))));
+  }, []);
+  if (!list.length) return null;
+  const shown = open ? list : list.slice(0, 4);
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      {shown.map((c, i) => (
+        <div key={i} className="list-item">
+          <span className={`num ${c.score <= 6 ? 'det' : c.score <= 8 ? 'pas' : 'pro'}`}>{c.score}</span>
+          <div style={{ flex: 1 }}>
+            <div className="small">“{c.comment}”</div>
+            <div className="muted small">{vans[c.route_id] ?? 'Van'} · {new Date(c.updated_at).toLocaleDateString('pt-BR')}</div>
+          </div>
+        </div>
+      ))}
+      {list.length > 4 && <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setOpen(!open)}>{open ? 'Mostrar menos' : `Ver todos os ${list.length} comentários`}</button>}
+    </div>
+  );
+}
+
 function Tile({ label, value, hint, tone }: { label: string; value: string | number; hint?: string; tone?: 'alert' | 'ok' }) {
   return (
     <div className={`stat${tone ? ` ${tone}` : ''}`} role="listitem">
@@ -131,6 +160,17 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
 
       {scope === 'platform' && <Revenue rows={all} price={price} setPrice={setPrice} />}
 
+      <div className="eyebrow">Satisfação das famílias (NPS)</div>
+      <div className="stats" role="list">
+        {(() => {
+          const n = s('nps_answers');
+          const v = n ? Math.round(all.reduce((a, r) => a + (r.nps ?? 0) * r.nps_answers, 0) / n) : null;
+          return <Tile label={`NPS · ${npsLabel(v).text}`} value={v == null ? '–' : v > 0 ? `+${v}` : v} hint={`${n} avaliações nos últimos 3 meses`} tone={v != null && v < 0 ? 'alert' : v != null && v >= 50 ? 'ok' : undefined} />;
+        })()}
+        <Tile label="Avaliaram este mês" value={pct(s('reviews_month'), s('guardians'))} hint={`${s('reviews_month')} de ${s('guardians')} assinantes`} />
+      </div>
+      <Comments />
+
       <div className="eyebrow">Mensalidades das vans</div>
       <div className="stats" role="list">
         <Tile label={scope === 'platform' ? 'Pago às vans por mês (todas)' : 'Mensalidades por mês'} value={brl(s('fees_total'))} hint={`${brl(s('fees_total') * 12)} por ano`} tone="ok" />
@@ -174,7 +214,7 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
           <div className="table-wrap">
             <table className="dash">
               <thead>
-                <tr><th>Empresa</th><th>Vans</th><th>Motoristas</th><th>Alunos</th><th>Escolas</th><th>Assinantes</th><th>Faturamento/mês</th><th>Alunos c/ assinatura</th><th>Mensalidades/mês</th><th>Mensalidade média</th><th>Interessados</th><th>Em rota</th><th>Viagens hoje</th><th>7 dias</th><th>Notificações</th><th>Pendências</th></tr>
+                <tr><th>Empresa</th><th>Vans</th><th>Motoristas</th><th>Alunos</th><th>Escolas</th><th>Assinantes</th><th>Faturamento/mês</th><th>Alunos c/ assinatura</th><th>Mensalidades/mês</th><th>Mensalidade média</th><th>Interessados</th><th>NPS</th><th>Em rota</th><th>Viagens hoje</th><th>7 dias</th><th>Notificações</th><th>Pendências</th></tr>
               </thead>
               <tbody>
                 {all.map((r) => {
@@ -183,7 +223,7 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
                     <tr key={r.company_id} className={r.active ? '' : 'off'}>
                       <th scope="row">{r.company_name}{!r.active && <span className="muted small"> · inativa</span>}</th>
                       <td>{r.vans}</td><td>{r.drivers}</td><td>{r.students}</td><td>{r.schools}</td>
-                      <td>{r.guardians}</td><td>{price != null ? brl(r.guardians * price) : '–'}</td><td>{pct(r.students_subscribed, r.students)}</td><td>{brl(Number(r.fees_total))}</td><td>{r.fees_avg != null ? brl(Number(r.fees_avg)) : '–'}</td><td>{r.leads_total}{r.leads_new ? ` (${r.leads_new} novos)` : ''}</td><td>{r.active_trips}</td><td>{r.trips_today}</td><td>{r.trips_7d}</td>
+                      <td>{r.guardians}</td><td>{price != null ? brl(r.guardians * price) : '–'}</td><td>{pct(r.students_subscribed, r.students)}</td><td>{brl(Number(r.fees_total))}</td><td>{r.fees_avg != null ? brl(Number(r.fees_avg)) : '–'}</td><td>{r.leads_total}{r.leads_new ? ` (${r.leads_new} novos)` : ''}</td><td><NpsBadge nps={r.nps} count={r.nps_answers} small /></td><td>{r.active_trips}</td><td>{r.trips_today}</td><td>{r.trips_7d}</td>
                       <td>{pct(r.guardians_push, r.guardians)}</td>
                       <td>{p ? <span className="pill warn">{p}</span> : <span className="pill ok">ok</span>}</td>
                     </tr>

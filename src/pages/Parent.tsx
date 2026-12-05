@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 import { TopBar } from '../App';
 import MapView, { type Pin } from '../components/MapView';
+import { MonthlyReview } from '../components/Nps';
 import type { Absence, Route, School, Student, Trip, TripEvent } from '../types';
 import { ensurePush, isIOS, isStandalone, pushSupported } from '../push';
 import { etaMinutes, eventText, hhmm, km, notify, startOfToday, statusFromEvents, todayISO } from '../lib';
@@ -209,6 +210,7 @@ function StudentCard({ student, route, userId }: { student: Student; route?: Rou
           <div key={e.id} className="feed-item"><b>{hhmm(e.created_at)}</b><span>{eventText(e.type, e.student_id ? first : null, dir)}</span></div>
         ))}
       </div>
+      {route && <MonthlyReview studentId={student.id} routeId={route.id} vanName={route.name} />}
     </section>
   );
 }

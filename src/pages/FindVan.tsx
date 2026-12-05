@@ -4,11 +4,12 @@ import { supabase } from '../supabase';
 import AddressPicker from '../components/AddressPicker';
 import MapView, { type Pin } from '../components/MapView';
 import type { VanOffer } from '../types';
+import { NpsBadge } from '../components/Nps';
 
 type Place = { address: string; lat: number | null; lng: number | null };
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 const km1 = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
-type Sort = 'price' | 'time' | 'near';
+type Sort = 'price' | 'time' | 'near' | 'nps';
 
 // Página pública: a família informa casa e escola, compara vans e pede contato. Não precisa de login.
 export default function FindVan() {
@@ -34,14 +35,16 @@ export default function FindVan() {
   const sorted = useMemo(() => [...(offers ?? [])].sort((a, b) =>
     sort === 'price' ? (a.price_avg ?? 1e9) - (b.price_avg ?? 1e9)
       : sort === 'time' ? b.pickup_time.localeCompare(a.pickup_time)
-        : a.detour_km - b.detour_km), [offers, sort]);
+        : sort === 'nps' ? (b.nps_count >= 3 ? b.nps ?? -999 : -999) - (a.nps_count >= 3 ? a.nps ?? -999 : -999)
+          : a.detour_km - b.detour_km), [offers, sort]);
 
   // Resumo por empresa: menor média entre as vans dela.
   const byCompany = useMemo(() => {
-    const m = new Map<string, { name: string; vans: number; best: number | null; latest: string }>();
+    const m = new Map<string, { name: string; vans: number; best: number | null; latest: string; npsSum: number; npsN: number }>();
     (offers ?? []).forEach((o) => {
-      const c = m.get(o.company_id) ?? { name: o.company_name, vans: 0, best: null, latest: '00:00' };
+      const c = m.get(o.company_id) ?? { name: o.company_name, vans: 0, best: null, latest: '00:00', npsSum: 0, npsN: 0 };
       c.vans++;
+      if (o.nps != null && o.nps_count) { c.npsSum += o.nps * o.nps_count; c.npsN += o.nps_count; }
       if (o.price_avg != null) c.best = c.best == null ? Number(o.price_avg) : Math.min(c.best, Number(o.price_avg));
       if (o.pickup_time > c.latest) c.latest = o.pickup_time;
       m.set(o.company_id, c);
@@ -89,9 +92,9 @@ export default function FindVan() {
               {byCompany.length > 1 && (
                 <div className="table-wrap">
                   <table className="dash">
-                    <thead><tr><th>Empresa</th><th>Vans</th><th>A partir de (média)</th><th>Busca mais tarde</th></tr></thead>
+                    <thead><tr><th>Empresa</th><th>Vans</th><th>A partir de (média)</th><th>Busca mais tarde</th><th>Avaliação</th></tr></thead>
                     <tbody>{byCompany.map((c) => (
-                      <tr key={c.name}><th scope="row">{c.name}</th><td>{c.vans}</td><td>{c.best != null ? brl(c.best) : 'sob consulta'}</td><td>~{c.latest}</td></tr>
+                      <tr key={c.name}><th scope="row">{c.name}</th><td>{c.vans}</td><td>{c.best != null ? brl(c.best) : 'sob consulta'}</td><td>~{c.latest}</td><td><NpsBadge nps={c.npsN ? Math.round(c.npsSum / c.npsN) : null} count={c.npsN} small /></td></tr>
                     ))}</tbody>
                   </table>
                 </div>
@@ -99,6 +102,7 @@ export default function FindVan() {
               <div className="seg" role="radiogroup" aria-label="Ordenar por">
                 <button type="button" role="radio" aria-checked={sort === 'price'} className={sort === 'price' ? 'on' : ''} onClick={() => setSort('price')}>Menor preço</button>
                 <button type="button" role="radio" aria-checked={sort === 'time'} className={sort === 'time' ? 'on' : ''} onClick={() => setSort('time')}>Busca mais tarde</button>
+                <button type="button" role="radio" aria-checked={sort === 'nps'} className={sort === 'nps' ? 'on' : ''} onClick={() => setSort('nps')}>Melhor avaliação</button>
                 <button type="button" role="radio" aria-checked={sort === 'near'} className={sort === 'near' ? 'on' : ''} onClick={() => setSort('near')}>Mais perto da rota</button>
               </div>
               {sorted.map((o) => {
@@ -109,6 +113,7 @@ export default function FindVan() {
                       <div>
                         <b>{o.company_name}</b>
                         <div className="muted small">{o.van_name} · leva ao {o.school_name}</div>
+                        <div style={{ marginTop: 6 }}><NpsBadge nps={o.nps} count={o.nps_count} /></div>
                       </div>
                       <div style={{ textAlign: 'right' }}>
                         <div style={{ fontFamily: 'var(--display)', fontSize: 24, fontWeight: 800 }}>{o.price_avg != null ? brl(Number(o.price_avg)) : 'Sob consulta'}</div>
@@ -126,7 +131,7 @@ export default function FindVan() {
                   </div>
                 );
               })}
-              <p className="muted small">Preços são a média do que as famílias pagam hoje nessa van; o valor final é combinado com a empresa. O horário é uma estimativa para a ida da manhã.</p>
+              <p className="muted small">Preços são a média do que as famílias pagam hoje nessa van; o valor final é combinado com a empresa. O horário é uma estimativa para a ida da manhã. A avaliação (NPS) vem das notas mensais das famílias que usam a van, nos últimos 3 meses.</p>
             </>
           )}
         </section>

@@ -119,3 +119,13 @@ No painel do admin há o bloco **Faturamento das assinaturas**:
 - A busca devolve só dados agregados, nunca o endereço de alunos. O pedido de interesse é validado no banco e o mesmo telefone na mesma van é aceito uma vez por dia.
 - As escolas ganharam horário de entrada e saída (aba Escolas).
 - Na demonstração, a Van 4 da Van Amiga também leva 2 alunos ao Colégio Horizonte, para comparar as duas empresas. Também há 2 interessados de exemplo.
+
+## Avaliação mensal (NPS)
+
+- Todo mês, o responsável assinante vê na tela do filho: "De 0 a 10, quanto você recomendaria a van para um amigo?", com comentário opcional. Ele pode mudar a nota até o fim do mês (uma avaliação por van por mês).
+- **NPS da van** = % de notas 9–10 menos % de notas 0–6, nos últimos 3 meses (de −100 a +100). Faixas: Excelente (≥ 75), Muito bom (≥ 50), Razoável (≥ 0) e Ruim (< 0). Com menos de 3 avaliações aparece "Poucas avaliações".
+- **Empresa:** o NPS de cada van aparece na aba Vans. O Painel mostra o NPS, a % que avaliou no mês e os comentários, **sem o nome do responsável**.
+- **Admin:** o NPS de cada empresa aparece na tabela.
+- **Procurar van:** cada van mostra o selo de NPS, há a ordenação "Melhor avaliação" e a avaliação também entra no comparativo entre empresas.
+- Só assinantes avaliam, e só a van do próprio filho (regra validada no banco).
+- Na demonstração há avaliações dos últimos 3 meses (Sol +55, Van Amiga 0). O mae.pedro@teste.com está sem avaliação neste mês, para testar.
