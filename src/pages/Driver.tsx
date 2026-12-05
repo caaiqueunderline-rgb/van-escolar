@@ -3,7 +3,8 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 import { TopBar } from '../App';
 import MapView, { type Pin } from '../components/MapView';
-import type { Absence, EventType, Route, Student, Trip, TripEvent } from '../types';
+import type { Absence, EventType, PlanStop, Route, School, Student, Trip, TripEvent } from '../types';
+import { buildPlan, stopKey, stopPoint } from '../plan';
 import { hhmm, km, startOfToday, statusFromEvents, statusLabel, todayISO } from '../lib';
 
 const PUSH_EVERY_MS = 5000;
@@ -41,6 +42,7 @@ export default function Driver({ session }: { session: Session }) {
 
 function RouteRunner({ route, userId }: { route: Route; userId: string }) {
   const [students, setStudents] = useState<Student[]>([]);
+  const [schools, setSchools] = useState<School[]>([]);
   const [absences, setAbsences] = useState<Absence[]>([]);
   const [trip, setTrip] = useState<Trip | null>(null);
   const [events, setEvents] = useState<TripEvent[]>([]);
@@ -61,6 +63,8 @@ function RouteRunner({ route, userId }: { route: Route; userId: string }) {
       supabase.from('trips').select('*').eq('route_id', route.id).gte('started_at', startOfToday()).order('started_at', { ascending: false }).limit(1)
     ]);
     setStudents(s.data ?? []);
+    const sids = [...new Set((s.data ?? []).map((x) => x.school_id).filter(Boolean))] as string[];
+    if (sids.length) { const sc = await supabase.from('schools').select('*').in('id', sids); setSchools(sc.data ?? []); }
     setAbsences(a.data ?? []);
     const tr = t.data?.[0] ?? null;
     setTrip(tr);
@@ -151,18 +155,33 @@ function RouteRunner({ route, userId }: { route: Route; userId: string }) {
   const active = trip?.status === 'active';
   const dir: 'ida' | 'volta' = trip?.direction ?? (new Date().getHours() < 12 ? 'ida' : 'volta');
   const absentToday = new Set(absences.map((a) => a.student_id));
-  const ordered = dir === 'volta' ? [...students].reverse() : students;
-  const rows = ordered.map((s) => ({ s, st: statusFromEvents(events, s.id), noticed: absentToday.has(s.id) }));
-  const next = rows.find((r) => r.st === 'pending' && !r.noticed && r.s.lat != null);
-  const distNext = pos && next ? km(pos.lat, pos.lng, next.s.lat!, next.s.lng!) : null;
-  const handled = rows.filter((r) => r.st !== 'pending' || r.noticed).length;
+  const stOf = (id: string) => statusFromEvents(events, id);
+  const out = (id: string) => absentToday.has(id) && stOf(id) === 'pending';
+  const plan = buildPlan(route, students, schools, dir);
+  const schoolKids = (sid: string) => students.filter((x) => x.school_id === sid);
+  const stopDone = (p: PlanStop) => {
+    if (p.type === 'pickup') { const st = stOf(p.student_id); return out(p.student_id) || (dir === 'ida' ? st !== 'pending' : st === 'dropped' || st === 'absent'); }
+    const kids = schoolKids(p.school_id).filter((k) => !out(k.id));
+    return dir === 'ida' ? kids.every((k) => ['dropped', 'absent'].includes(stOf(k.id))) : kids.every((k) => stOf(k.id) !== 'pending');
+  };
+  const nextIdx = active ? plan.findIndex((p) => !stopDone(p)) : -1;
+  const next = nextIdx >= 0 ? plan[nextIdx] : null;
+  const nextPt = next ? stopPoint(next, students, schools) : null;
+  const distNext = pos && nextPt ? km(pos.lat, pos.lng, nextPt.lat, nextPt.lng) : null;
+  const nameOf = (p: PlanStop) => p.type === 'pickup' ? (students.find((x) => x.id === p.student_id)?.name ?? 'Aluno') : (schools.find((x) => x.id === p.school_id)?.name ?? 'Escola');
+  const handled = students.filter((s) => stOf(s.id) !== 'pending' || out(s.id)).length;
 
-  const pins: Pin[] = rows.filter((r) => r.s.lat != null).map((r) => ({
-    id: r.s.id, lat: r.s.lat!, lng: r.s.lng!, label: `${r.s.stop_order}. ${r.s.name}`, highlight: next?.s.id === r.s.id,
-    color: r.noticed || r.st === 'absent' ? '#B8B2A6' : r.st === 'pending' ? '#FFFFFF' : '#1E7F46'
-  }));
-  if (route.school_lat != null) pins.push({ id: 'school', lat: route.school_lat, lng: route.school_lng!, label: route.school_name, color: '#1A1A18' });
+  async function dropAllAt(sid: string) {
+    for (const k of schoolKids(sid)) if (stOf(k.id) === 'boarded') await addEvent('dropped', k.id);
+  }
 
+  const pins: Pin[] = plan.map((p, i) => {
+    const pt = stopPoint(p, students, schools); if (!pt) return null;
+    const isSchool = p.type === 'school';
+    const done = stopDone(p);
+    return { id: stopKey(p), ...pt, label: `${i + 1}. ${nameOf(p)}`, num: i + 1, square: isSchool, highlight: i === nextIdx,
+      color: done ? '#1E7F46' : isSchool ? '#1A1A18' : '#FFFFFF' };
+  }).filter(Boolean) as Pin[];
   return (
     <>
       <div className="card dark">
@@ -170,7 +189,7 @@ function RouteRunner({ route, userId }: { route: Route; userId: string }) {
           <span>{route.name}{trip ? ` · ${dir === 'ida' ? 'Ida' : 'Volta'}` : ''}</span>
           <span>{handled} de {students.length} alunos</span>
         </div>
-        <h2>{!trip ? 'Pronto para sair' : !active ? `Viagem encerrada às ${trip.ended_at ? hhmm(trip.ended_at) : ''}` : next ? `Próxima: ${next.s.name}` : `Indo para: ${dir === 'ida' ? route.school_name : 'fim da rota'}`}</h2>
+        <h2>{!trip ? 'Pronto para sair' : !active ? `Viagem encerrada às ${trip.ended_at ? hhmm(trip.ended_at) : ''}` : next ? `Próxima: ${nameOf(next)}` : 'Todas as paradas feitas'}</h2>
         {active && distNext != null && <p style={{ color: '#B8B2A6' }}>{distNext < 1 ? `${Math.round(distNext * 1000)} m` : `${distNext.toFixed(1)} km`} até a próxima parada</p>}
         {!active && (
           <div className="grid2">
@@ -178,7 +197,7 @@ function RouteRunner({ route, userId }: { route: Route; userId: string }) {
             <button className="btn big ghost" style={{ color: '#FAF7F0' }} onClick={() => start('volta')} disabled={busy}>Iniciar volta</button>
           </div>
         )}
-        {!active && <p className="small" style={{ color: '#B8B2A6' }}>Ida: casa → {route.school_name}. Volta: {route.school_name} → casa.</p>}
+        {!active && <p className="small" style={{ color: '#B8B2A6' }}>Ida: casa → escolas. Volta: escolas → casa.</p>}
         {active && !tracking && <button className="btn big" onClick={startTracking}>Ligar GPS da van</button>}
         {active && tracking && <p className="small" style={{ color: '#4CC27E', fontWeight: 700 }}>GPS ligado · mantenha o app aberto na tela</p>}
         {gpsErr && <p className="small" style={{ color: '#FFB4A9' }}>{gpsErr}</p>}
@@ -187,30 +206,66 @@ function RouteRunner({ route, userId }: { route: Route; userId: string }) {
       {(pins.length > 0 || pos) && <MapView pins={pins} van={pos} follow={tracking} />}
 
       <div className="stack">
-        <div className="eyebrow">Alunos da rota</div>
-        {rows.length === 0 && <div className="card muted">Nenhum aluno nesta rota.</div>}
-        {rows.map(({ s, st, noticed }) => (
-          <div key={s.id} className="card" style={{ gap: 10, borderColor: next?.s.id === s.id && active ? 'var(--amber)' : undefined, borderWidth: next?.s.id === s.id && active ? 2 : 1 }}>
-            <div className="row">
-              <div className="num">{s.stop_order}</div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <b>{s.name}</b>
-                <div className="muted small">{s.address ?? 'Sem endereço'}</div>
+        <div className="eyebrow">Paradas {trip ? (dir === 'ida' ? 'da ida' : 'da volta') : ''}</div>
+        {plan.length === 0 && <div className="card muted">Nenhum aluno nesta rota.</div>}
+        {plan.map((p, i) => {
+          const isNext = i === nextIdx;
+          const box = { gap: 10, borderColor: isNext ? 'var(--amber)' : undefined, borderWidth: isNext ? 2 : 1, opacity: active && stopDone(p) && !isNext ? 0.75 : 1 } as const;
+          if (p.type === 'pickup') {
+            const s = students.find((x) => x.id === p.student_id)!; const st = stOf(s.id); const noticed = out(s.id);
+            const school = schools.find((x) => x.id === s.school_id);
+            return (
+              <div key={stopKey(p)} className="card" style={box}>
+                <div className="row">
+                  <div className="num">{i + 1}</div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <b>{s.name}</b>
+                    <div className="muted small">{dir === 'ida' ? 'Buscar' : 'Deixar'} em casa · {s.address ?? 'sem endereço'}</div>
+                    <div className="muted small">{school?.name ?? 'Sem escola'}</div>
+                  </div>
+                  <span className={`pill ${noticed ? 'absent' : st}`}>{noticed ? 'Não vai hoje' : statusLabel[st]}</span>
+                </div>
+                {noticed && <div className="notice">O responsável avisou que {s.name.split(' ')[0]} não vai hoje.</div>}
+                {active && !noticed && dir === 'ida' && st === 'pending' && (
+                  <div className="grid2">
+                    <button className="btn" onClick={() => addEvent('boarded', s.id)}>Embarcou</button>
+                    <button className="btn ghost" onClick={() => addEvent('absent', s.id)}>Faltou</button>
+                  </div>
+                )}
+                {active && dir === 'volta' && st === 'boarded' && <button className="btn dark" onClick={() => addEvent('dropped', s.id)}>Desembarcou em casa</button>}
+                {active && dir === 'volta' && st === 'pending' && !noticed && <p className="muted small">Ainda não embarcou na escola.</p>}
               </div>
-              <span className={`pill ${noticed && st === 'pending' ? 'absent' : st}`}>{noticed && st === 'pending' ? 'Não vai hoje' : statusLabel[st]}</span>
+            );
+          }
+          const sc = schools.find((x) => x.id === p.school_id);
+          const kids = schoolKids(p.school_id);
+          const onboard = kids.filter((k) => stOf(k.id) === 'boarded');
+          return (
+            <div key={stopKey(p)} className="card dark" style={box}>
+              <div className="row">
+                <div className="num" style={{ background: '#F2A900', color: '#1A1A18', borderRadius: 8 }}>{i + 1}</div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <b>{sc?.name ?? 'Escola'}</b>
+                  <div className="small" style={{ color: '#B8B2A6' }}>{dir === 'ida' ? `Deixar: ${kids.map((k) => k.name.split(' ')[0]).join(', ')}` : `Buscar: ${kids.map((k) => k.name.split(' ')[0]).join(', ')}`}</div>
+                </div>
+                {stopDone(p) && <span className="pill dropped">Feito</span>}
+              </div>
+              {active && dir === 'ida' && onboard.length > 0 && (
+                <button className="btn" onClick={() => dropAllAt(p.school_id)}>Deixei {onboard.length === 1 ? onboard[0].name.split(' ')[0] : `os ${onboard.length} alunos`} na escola</button>
+              )}
+              {active && dir === 'volta' && kids.filter((k) => stOf(k.id) === 'pending' && !out(k.id)).map((k) => (
+                <div key={k.id} className="row" style={{ borderTop: '1px solid #3A3833', paddingTop: 10 }}>
+                  <b style={{ flex: 1 }}>{k.name}</b>
+                  <button className="btn sm" onClick={() => addEvent('boarded', k.id)}>Embarcou</button>
+                  <button className="btn ghost sm" style={{ color: '#FAF7F0' }} onClick={() => addEvent('absent', k.id)}>Faltou</button>
+                </div>
+              ))}
+              {active && dir === 'volta' && kids.filter((k) => out(k.id)).map((k) => (
+                <p key={k.id} className="small" style={{ color: '#B8B2A6' }}>{k.name}: não vai hoje (aviso dos pais)</p>
+              ))}
             </div>
-            {noticed && st === 'pending' && <div className="notice">O responsável avisou que {s.name.split(' ')[0]} não vai hoje.</div>}
-            {active && st === 'pending' && (
-              <div className="grid2">
-                <button className="btn" onClick={() => addEvent('boarded', s.id)}>Embarcou</button>
-                <button className="btn ghost" onClick={() => addEvent('absent', s.id)}>Faltou</button>
-              </div>
-            )}
-            {active && st === 'boarded' && (
-              <button className="btn dark" onClick={() => addEvent('dropped', s.id)}>{dir === 'ida' ? 'Chegou na escola' : 'Desembarcou em casa'}</button>
-            )}
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {active && <button className="btn big ghost" onClick={finish} disabled={busy}>Encerrar rota</button>}

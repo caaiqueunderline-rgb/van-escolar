@@ -1,19 +1,20 @@
-import { MapContainer, TileLayer, Marker, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Tooltip, Polyline, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import { useEffect } from 'react';
 
-export type Pin = { id: string; lat: number; lng: number; label: string; color?: string; highlight?: boolean };
+export type Pin = { id: string; lat: number; lng: number; label: string; color?: string; highlight?: boolean; num?: number | string; square?: boolean };
 
 const vanIcon = L.divIcon({
   className: 'van-marker',
   html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2A900" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10"/><path d="M5 12h14"/><path d="M4 17h16"/><path d="M8 17v2M16 17v2"/></svg>',
   iconSize: [34, 34], iconAnchor: [17, 17]
 });
-function pinIcon(color: string, highlight?: boolean) {
-  const s = highlight ? 22 : 16;
+function pinIcon(color: string, highlight?: boolean, num?: number | string, square?: boolean) {
+  const s = num != null ? 26 : highlight ? 22 : 16;
+  const dark = color === '#1A1A18' || color === '#1E7F46' || color === '#5A574F';
   return L.divIcon({
     className: '',
-    html: `<div class="pin" style="width:${s}px;height:${s}px;background:${color};${highlight ? 'box-shadow:0 0 0 4px #F2A900;' : ''}"></div>`,
+    html: `<div class="pin" style="width:${s}px;height:${s}px;background:${color};border-radius:${square ? '6px' : '999px'};${highlight ? 'box-shadow:0 0 0 4px #F2A900;' : ''}display:flex;align-items:center;justify-content:center;font:700 12px 'Plus Jakarta Sans',sans-serif;color:${dark ? '#fff' : '#1A1A18'}">${num ?? ''}</div>`,
     iconSize: [s, s], iconAnchor: [s / 2, s / 2]
   });
 }
@@ -34,7 +35,8 @@ function ClickPicker({ onPick }: { onPick: (lat: number, lng: number) => void })
   return null;
 }
 
-export default function MapView({ pins = [], van, tall, onPick, follow }: {
+export default function MapView({ pins = [], van, tall, onPick, follow, line }: {
+  line?: [number, number][];
   pins?: Pin[]; van?: { lat: number; lng: number } | null; tall?: boolean;
   onPick?: (lat: number, lng: number) => void; follow?: boolean;
 }) {
@@ -45,8 +47,9 @@ export default function MapView({ pins = [], van, tall, onPick, follow }: {
     <div className={`map${tall ? ' tall' : ''}`}>
       <MapContainer center={center} zoom={13} style={{ height: '100%', width: '100%' }} scrollWheelZoom={false}>
         <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+        {line && line.length > 1 && <Polyline positions={line} pathOptions={{ color: '#C98A00', weight: 5, opacity: 0.8 }} />}
         {pins.map((p) => (
-          <Marker key={p.id} position={[p.lat, p.lng]} icon={pinIcon(p.color ?? '#FFFFFF', p.highlight)}>
+          <Marker key={p.id} position={[p.lat, p.lng]} icon={pinIcon(p.color ?? '#FFFFFF', p.highlight, p.num, p.square)}>
             <Tooltip>{p.label}</Tooltip>
           </Marker>
         ))}

@@ -3,10 +3,14 @@ export type Route = {
   id: string; company_id: string; name: string; shift: 'ida' | 'volta'; school_name: string;
   school_lat: number | null; school_lng: number | null; driver_name: string | null;
   driver_email: string | null; van_plate: string | null;
+  start_address: string | null; start_lat: number | null; start_lng: number | null;
+  plan_ida: PlanStop[] | null; plan_volta: PlanStop[] | null;
 };
+export type PlanStop = { type: 'pickup'; student_id: string } | { type: 'school'; school_id: string };
+export type School = { id: string; company_id: string; name: string; address: string | null; lat: number | null; lng: number | null };
 export type Student = {
   id: string; company_id: string; route_id: string | null; name: string; grade: string | null;
-  address: string | null; lat: number | null; lng: number | null; stop_order: number;
+  address: string | null; lat: number | null; lng: number | null; stop_order: number; school_id: string | null;
 };
 export type Guardian = { id: string; student_id: string; email: string; name: string | null; phone: string | null };
 export type Trip = {

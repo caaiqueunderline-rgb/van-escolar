@@ -16,6 +16,14 @@ Não há cadastro aberto: o admin cria a empresa, e a empresa cria os logins de 
 - Supabase (Postgres, Auth, Realtime) com RLS: cada pai só vê o próprio filho
 - Mapa gratuito: OpenStreetMap (Leaflet) e busca de endereço via Nominatim
 
+## Escolas e melhor rota
+- Cada aluno tem a sua escola. Uma rota (van) pode passar por várias escolas.
+- Em **Rotas → Planejar paradas**, o sistema calcula a melhor ordem de paradas para a ida e para a volta,
+  misturando casas e escolas (ex.: busca 3 alunos, deixa na escola A, busca mais 2, deixa na escola B).
+  Regra: na ida a escola vem depois de buscar os alunos dela; na volta, antes de deixá-los.
+- Tempos de trajeto pelo OSRM público (gratuito, ruas reais); se indisponível, usa estimativa em linha reta.
+- O motorista segue a ordem salva, parada por parada.
+
 ## Notificações (Web Push)
 - Os pais tocam em **Ativar notificações** e passam a receber avisos mesmo com o app fechado:
   van saiu, van chegando (a 800 m), embarcou, faltou, chegou na escola / em casa.

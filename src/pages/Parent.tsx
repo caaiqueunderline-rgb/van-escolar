@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 import { TopBar } from '../App';
 import MapView, { type Pin } from '../components/MapView';
-import type { Absence, Route, Student, Trip, TripEvent } from '../types';
+import type { Absence, Route, School, Student, Trip, TripEvent } from '../types';
 import { ensurePush, isIOS, isStandalone, pushSupported } from '../push';
 import { etaMinutes, eventText, hhmm, km, notify, startOfToday, statusFromEvents, todayISO } from '../lib';
 
@@ -71,6 +71,10 @@ export default function Parent({ session }: { session: Session }) {
 
 function StudentCard({ student, route, userId }: { student: Student; route?: Route; userId: string }) {
   const [trip, setTrip] = useState<Trip | null>(null);
+  const [school, setSchool] = useState<School | null>(null);
+  useEffect(() => {
+    if (student.school_id) supabase.from('schools').select('*').eq('id', student.school_id).maybeSingle().then(({ data }) => setSchool(data));
+  }, [student.school_id]);
   const [events, setEvents] = useState<TripEvent[]>([]);
   const [absences, setAbsences] = useState<Absence[]>([]);
   const seen = useRef<Set<string>>(new Set());
@@ -133,7 +137,7 @@ function StudentCard({ student, route, userId }: { student: Student; route?: Rou
 
   let target: { lat: number; lng: number } | null = null;
   if (dir === 'ida' && st === 'pending' && student.lat != null) target = { lat: student.lat, lng: student.lng! };
-  if (dir === 'ida' && st === 'boarded' && route?.school_lat != null) target = { lat: route.school_lat, lng: route.school_lng! };
+  if (dir === 'ida' && st === 'boarded' && school?.lat != null) target = { lat: school.lat, lng: school.lng! };
   if (dir === 'volta' && st === 'boarded' && student.lat != null) target = { lat: student.lat, lng: student.lng! };
   const dist = van && target ? km(van.lat, van.lng, target.lat, target.lng) : null;
 
@@ -148,11 +152,11 @@ function StudentCard({ student, route, userId }: { student: Student; route?: Rou
   if (absentToday && st === 'pending') { title = `${first} não vai hoje`; sub = 'O motorista já foi avisado.'; color = '#B8B2A6'; }
   else if (!route) { title = 'Sem rota cadastrada'; sub = 'Fale com o transporte escolar.'; color = '#B8B2A6'; }
   else if (!trip) { title = 'A van ainda não saiu'; sub = 'Você será avisado quando a rota começar.'; color = '#B8B2A6'; }
-  else if (st === 'dropped') { title = dir === 'ida' ? `${first} chegou na escola` : `${first} chegou em casa`; sub = 'Entregue em segurança.'; color = '#1E7F46'; }
+  else if (st === 'dropped') { title = dir === 'ida' ? `${first} chegou ${school ? `no ${school.name}` : 'na escola'}` : `${first} chegou em casa`; sub = 'Entregue em segurança.'; color = '#1E7F46'; }
   else if (st === 'absent') { title = `${first} não embarcou hoje`; sub = 'O motorista marcou falta.'; color = '#B8B2A6'; }
   else if (st === 'boarded') { title = `${first} está na van`; sub = dist != null ? `${dir === 'ida' ? 'Chega na escola' : 'Chega em casa'} em ~${etaMinutes(dist)} min` : 'A caminho.'; color = '#1E7F46'; }
   else if (!active) { title = 'Viagem encerrada'; sub = ''; color = '#B8B2A6'; }
-  else if (dir === 'volta') { title = 'A van saiu para a volta'; sub = `Aguardando ${first} embarcar na escola.`; }
+  else if (dir === 'volta') { title = 'A van saiu para a volta'; sub = `Aguardando ${first} embarcar${school ? ` no ${school.name}` : ' na escola'}.`; }
   else if (dist != null && dist < 0.3) { title = 'A van está chegando'; sub = `Prepare ${first}!`; }
   else { title = 'Van a caminho'; sub = dist != null ? `Chega na sua casa em ~${etaMinutes(dist)} min` : 'Aguardando a localização da van.'; }
 
@@ -164,7 +168,7 @@ function StudentCard({ student, route, userId }: { student: Student; route?: Rou
 
   const pins: Pin[] = [];
   if (student.lat != null) pins.push({ id: 'home', lat: student.lat, lng: student.lng!, label: 'Casa', color: '#FFFFFF', highlight: true });
-  if (route?.school_lat != null) pins.push({ id: 'school', lat: route.school_lat, lng: route.school_lng!, label: route.school_name, color: '#1A1A18' });
+  if (school?.lat != null) pins.push({ id: 'school', lat: school.lat, lng: school.lng!, label: school.name, color: '#1A1A18', square: true });
 
   const feed = [...events].reverse();
 
@@ -173,7 +177,7 @@ function StudentCard({ student, route, userId }: { student: Student; route?: Rou
       <div className="row between">
         <div>
           <h1>{student.name}</h1>
-          <p className="muted small">{[student.grade, route?.school_name].filter(Boolean).join(' · ')}</p>
+          <p className="muted small">{[student.grade, school?.name].filter(Boolean).join(' · ')}</p>
         </div>
       </div>
       <div className="card" style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
