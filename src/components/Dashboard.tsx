@@ -8,9 +8,10 @@ export type DashRow = {
   trips_today: number; active_trips: number; gps_stale: number; boarded_today: number; dropped_today: number; absent_today: number; absences_notified: number;
   trips_7d: number; vans_no_driver: number; vans_no_plan: number; vans_no_garage: number; students_no_route: number; students_no_school: number;
   students_no_guardian: number; students_no_location: number; drivers_unassigned: number; drivers_no_login: number;
+  fees_total: number; fees_avg: number | null; students_no_fee: number; leads_new: number; leads_total: number;
 };
-type K = Exclude<keyof DashRow, 'company_id' | 'company_name' | 'active'>;
-const sum = (l: DashRow[], k: K) => l.reduce((a, x) => a + x[k], 0);
+type K = Exclude<keyof DashRow, 'company_id' | 'company_name' | 'active' | 'fees_avg'>;
+const sum = (l: DashRow[], k: K) => l.reduce((a, x) => a + Number(x[k] ?? 0), 0);
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -59,6 +60,8 @@ function Revenue({ rows, price, setPrice }: { rows: DashRow[]; price: number | n
 // O que precisa de atenção, com onde resolver.
 const ISSUES: { k: K; one: string; many: string; where: string; urgent?: boolean }[] = [
   { k: 'gps_stale', one: 'van em rota sem sinal de GPS há mais de 2 min', many: 'vans em rota sem sinal de GPS há mais de 2 min', where: 'Ligar para o motorista', urgent: true },
+  { k: 'leads_new', one: 'família interessada aguardando contato', many: 'famílias interessadas aguardando contato', where: 'Interessados', urgent: true },
+  { k: 'students_no_fee', one: 'aluno sem mensalidade cadastrada', many: 'alunos sem mensalidade cadastrada', where: 'Alunos → Editar' },
   { k: 'vans_no_driver', one: 'van sem motorista na escala', many: 'vans sem motorista na escala', where: 'Vans → Editar' },
   { k: 'vans_no_plan', one: 'van com alunos e paradas não planejadas', many: 'vans com alunos e paradas não planejadas', where: 'Vans → Planejar paradas' },
   { k: 'vans_no_garage', one: 'van sem ponto de partida', many: 'vans sem ponto de partida', where: 'Vans → Editar' },
@@ -128,6 +131,14 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
 
       {scope === 'platform' && <Revenue rows={all} price={price} setPrice={setPrice} />}
 
+      <div className="eyebrow">Mensalidades das vans</div>
+      <div className="stats" role="list">
+        <Tile label={scope === 'platform' ? 'Pago às vans por mês (todas)' : 'Mensalidades por mês'} value={brl(s('fees_total'))} hint={`${brl(s('fees_total') * 12)} por ano`} tone="ok" />
+        <Tile label="Mensalidade média" value={s('students') - s('students_no_fee') ? brl(s('fees_total') / (s('students') - s('students_no_fee'))) : '–'}
+          hint={s('students_no_fee') ? `${s('students_no_fee')} alunos sem valor` : 'por aluno'} />
+        <Tile label="Interessados" value={s('leads_total')} hint={`${s('leads_new')} aguardando contato`} tone={s('leads_new') ? 'alert' : undefined} />
+      </div>
+
       <div className="eyebrow">Cadastro</div>
       <div className="stats" role="list">
         {scope === 'platform' && <Tile label="Empresas ativas" value={all.filter((r) => r.active).length} hint={`${all.length} no total`} />}
@@ -163,7 +174,7 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
           <div className="table-wrap">
             <table className="dash">
               <thead>
-                <tr><th>Empresa</th><th>Vans</th><th>Motoristas</th><th>Alunos</th><th>Escolas</th><th>Assinantes</th><th>Faturamento/mês</th><th>Alunos c/ assinatura</th><th>Em rota</th><th>Viagens hoje</th><th>7 dias</th><th>Notificações</th><th>Pendências</th></tr>
+                <tr><th>Empresa</th><th>Vans</th><th>Motoristas</th><th>Alunos</th><th>Escolas</th><th>Assinantes</th><th>Faturamento/mês</th><th>Alunos c/ assinatura</th><th>Mensalidades/mês</th><th>Mensalidade média</th><th>Interessados</th><th>Em rota</th><th>Viagens hoje</th><th>7 dias</th><th>Notificações</th><th>Pendências</th></tr>
               </thead>
               <tbody>
                 {all.map((r) => {
@@ -172,7 +183,7 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
                     <tr key={r.company_id} className={r.active ? '' : 'off'}>
                       <th scope="row">{r.company_name}{!r.active && <span className="muted small"> · inativa</span>}</th>
                       <td>{r.vans}</td><td>{r.drivers}</td><td>{r.students}</td><td>{r.schools}</td>
-                      <td>{r.guardians}</td><td>{price != null ? brl(r.guardians * price) : '–'}</td><td>{pct(r.students_subscribed, r.students)}</td><td>{r.active_trips}</td><td>{r.trips_today}</td><td>{r.trips_7d}</td>
+                      <td>{r.guardians}</td><td>{price != null ? brl(r.guardians * price) : '–'}</td><td>{pct(r.students_subscribed, r.students)}</td><td>{brl(Number(r.fees_total))}</td><td>{r.fees_avg != null ? brl(Number(r.fees_avg)) : '–'}</td><td>{r.leads_total}{r.leads_new ? ` (${r.leads_new} novos)` : ''}</td><td>{r.active_trips}</td><td>{r.trips_today}</td><td>{r.trips_7d}</td>
                       <td>{pct(r.guardians_push, r.guardians)}</td>
                       <td>{p ? <span className="pill warn">{p}</span> : <span className="pill ok">ok</span>}</td>
                     </tr>

@@ -102,3 +102,20 @@ No painel do admin há o bloco **Faturamento das assinaturas**:
 - **Faturamento mensal** = assinantes × ticket, mais o valor anual.
 - **Se todos assinassem** = (assinantes + não assinantes) × ticket, e quanto ainda não foi capturado.
 - A tabela por empresa mostra assinantes e faturamento de cada uma.
+
+## Mensalidade por aluno
+
+- No cadastro do aluno, o campo **Mensalidade (R$)** guarda quanto a família paga à van. Cada aluno pode ter um valor diferente.
+- O painel mostra o total de mensalidades por mês, a média por aluno e os alunos sem valor (pendência). O admin geral vê a soma de todas as empresas e a tabela por empresa.
+
+## Procurar van escolar (cadastro voluntário dos pais)
+
+- Na tela de login aparece **Ainda não tem van? → Procurar van escolar** (`#/procurar`). Funciona sem login.
+- A família marca a casa e a escola no mapa. Aparecem as vans que atendem uma escola a até 1,5 km da escola marcada e cujo desvio para buscar a criança é de até 4 km.
+- Para cada van aparecem a empresa, a faixa e a média de preço (calculadas a partir das mensalidades dos alunos dessa van) e o **horário estimado de busca** (entrada da escola − 10 min − tempo de trajeto pela rota).
+- Os resultados podem ser ordenados por menor preço, busca mais tarde ou mais perto da rota. Com mais de uma empresa, aparece uma tabela comparativa.
+- **Tenho interesse** envia nome, telefone, e-mail (opcional) e o nome da criança. A empresa vê o pedido na aba **Interessados**, onde pode chamar no WhatsApp, marcar como contatado, descartar ou **matricular**. Matricular cria o aluno e o responsável e, se houver e-mail, cria o login como assinante com a senha 123456.
+- A família não cria login sozinha: o login nasce na matrícula. Isso evita que alguém se registre com o e-mail de outro pai e veja a criança dele.
+- A busca devolve só dados agregados, nunca o endereço de alunos. O pedido de interesse é validado no banco e o mesmo telefone na mesma van é aceito uma vez por dia.
+- As escolas ganharam horário de entrada e saída (aba Escolas).
+- Na demonstração, a Van 4 da Van Amiga também leva 2 alunos ao Colégio Horizonte, para comparar as duas empresas. Também há 2 interessados de exemplo.

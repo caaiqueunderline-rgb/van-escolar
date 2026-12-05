@@ -5,10 +5,10 @@ export type Route = {
   plan_ida: PlanStop[] | null; plan_volta: PlanStop[] | null;
 };
 export type PlanStop = { type: 'pickup'; student_id: string } | { type: 'school'; school_id: string };
-export type School = { id: string; company_id: string; name: string; address: string | null; lat: number | null; lng: number | null };
+export type School = { id: string; company_id: string; name: string; address: string | null; lat: number | null; lng: number | null; entry_time: string | null; exit_time: string | null };
 export type Student = {
   id: string; company_id: string; route_id: string | null; name: string; grade: string | null;
-  address: string | null; lat: number | null; lng: number | null; stop_order: number; school_id: string | null;
+  address: string | null; lat: number | null; lng: number | null; stop_order: number; school_id: string | null; monthly_fee: number | null;
 };
 export type Guardian = { id: string; student_id: string; email: string | null; name: string | null; phone: string | null; subscriber: boolean };
 export type Trip = {
@@ -26,3 +26,13 @@ export const PERIODS: { id: Period; label: string }[] = [{ id: 'manha', label: '
 export const periodsText = (p: Period[]) => p.length === 3 ? 'todos os turnos' : PERIODS.filter((x) => p.includes(x.id)).map((x) => x.label.toLowerCase()).join(' e ');
 export type Driver = { id: string; company_id: string; name: string; email: string; phone: string | null; active: boolean };
 export type RouteDriver = { route_id: string; driver_id: string; periods: Period[] };
+export type LeadStatus = 'novo' | 'contatado' | 'matriculado' | 'descartado';
+export type Lead = {
+  id: string; created_at: string; company_id: string; route_id: string | null; guardian_name: string; phone: string; email: string | null;
+  student_name: string; grade: string | null; home_address: string | null; home_lat: number; home_lng: number;
+  school_name: string | null; school_lat: number; school_lng: number; est_pickup: string | null; quoted_price: number | null; status: LeadStatus;
+};
+export type VanOffer = {
+  route_id: string; company_id: string; company_name: string; company_phone: string | null; van_name: string; school_name: string;
+  detour_km: number; price_min: number | null; price_avg: number | null; price_max: number | null; pickup_time: string; entry_time: string; riders: number;
+};

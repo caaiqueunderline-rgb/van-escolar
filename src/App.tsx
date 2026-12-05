@@ -10,6 +10,7 @@ import Driver from './pages/Driver';
 import Parent from './pages/Parent';
 import Admin from './pages/Admin';
 import ChangePassword from './pages/ChangePassword';
+import FindVan from './pages/FindVan';
 
 export type Roles = { admin: boolean; owner: boolean; driver: boolean; parent: boolean; lapsed: boolean };
 
@@ -64,6 +65,7 @@ function Home({ roles }: { roles: Roles }) {
         <div className="card">
           <h3>Seu login ainda não está ligado a nenhuma empresa, rota ou aluno</h3>
           <p className="muted small">Peça para a empresa de transporte conferir o seu e-mail no cadastro.</p>
+          <Link className="btn ghost" to="/procurar">Procurar van escolar</Link>
         </div>
       )}
     </div>
@@ -96,7 +98,12 @@ export default function App() {
   }, [session?.user.id]);
 
   if (session === undefined || (session && !roles)) return <div className="center muted">Carregando…</div>;
-  if (!session) return <Login />;
+  if (!session) return (
+    <Routes>
+      {!isNative && <Route path="/procurar" element={<FindVan />} />}
+      <Route path="*" element={<Login />} />
+    </Routes>
+  );
   if (session.user.user_metadata?.must_change_password) return <ChangePassword onDone={() => supabase.auth.refreshSession()} />;
 
   return (
@@ -106,6 +113,7 @@ export default function App() {
       {!isNative && <Route path="/dono" element={<Owner session={session} />} />}
       <Route path="/motorista" element={<Driver session={session} />} />
       {!isNative && <Route path="/pais" element={<Parent session={session} />} />}
+      {!isNative && <Route path="/procurar" element={<FindVan />} />}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

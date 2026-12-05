@@ -3,21 +3,23 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 import { TopBar } from '../App';
 import MapView, { type Pin } from '../components/MapView';
-import { PERIODS, periodsText, type Company, type Driver, type Guardian, type Period, type PlanStop, type Route, type RouteDriver, type School, type Student, type Trip } from '../types';
+import { PERIODS, periodsText, type Company, type Driver, type Guardian, type Period, type Lead, type LeadStatus, type PlanStop, type Route, type RouteDriver, type School, type Student, type Trip } from '../types';
 import { buildPlan, feasible, optimize, planStats, predecessors, routeLine, stopKey, stopPoint, type Dir } from '../plan';
-import { geocode, hhmm, startOfToday } from '../lib';
+import { hhmm, km, startOfToday } from '../lib';
 import { adminUsers } from '../api';
+import AddressPicker from '../components/AddressPicker';
 import Dashboard from '../components/Dashboard';
 
 export default function Owner({ session }: { session: Session }) {
   const [company, setCompany] = useState<Company | null | undefined>(undefined);
-  const [tab, setTab] = useState<'dash' | 'live' | 'routes' | 'drivers' | 'schools' | 'students'>('dash');
+  const [tab, setTab] = useState<'dash' | 'live' | 'routes' | 'drivers' | 'schools' | 'students' | 'leads'>('dash');
   const [schools, setSchools] = useState<School[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [guardians, setGuardians] = useState<Guardian[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [crew, setCrew] = useState<RouteDriver[]>([]);
+  const [leads, setLeads] = useState<Lead[]>([]);
 
   useEffect(() => {
     supabase.from('companies').select('*').eq('owner_id', session.user.id).order('created_at').limit(1)
@@ -36,6 +38,8 @@ export default function Owner({ session }: { session: Session }) {
     const rids = (r.data ?? []).map((x) => x.id);
     const rd = rids.length ? await supabase.from('route_drivers').select('*').in('route_id', rids) : { data: [] };
     setCrew((rd.data ?? []) as RouteDriver[]);
+    const ld = await supabase.from('leads').select('*').eq('company_id', company.id).order('created_at', { ascending: false });
+    setLeads((ld.data ?? []) as Lead[]);
     const ids = (s.data ?? []).map((x) => x.id);
     if (ids.length) {
       const g = await supabase.from('student_guardians').select('*').in('student_id', ids);
@@ -59,8 +63,10 @@ export default function Owner({ session }: { session: Session }) {
         <button className={`tab${tab === 'drivers' ? ' on' : ''}`} onClick={() => setTab('drivers')}>Motoristas ({drivers.filter((d) => d.active).length})</button>
         <button className={`tab${tab === 'schools' ? ' on' : ''}`} onClick={() => setTab('schools')}>Escolas ({schools.length})</button>
         <button className={`tab${tab === 'students' ? ' on' : ''}`} onClick={() => setTab('students')}>Alunos ({students.length})</button>
+        <button className={`tab${tab === 'leads' ? ' on' : ''}`} onClick={() => setTab('leads')}>Interessados{leads.some((l) => l.status === 'novo') ? ` (${leads.filter((l) => l.status === 'novo').length} novos)` : ''}</button>
       </nav>
       {tab === 'dash' && <Dashboard scope="company" />}
+      {tab === 'leads' && <LeadsTab company={company} routes={routes} schools={schools} leads={leads} reload={reload} />}
       {tab === 'live' && <Live routes={routes} drivers={drivers} crew={crew} />}
       {tab === 'routes' && <RoutesTab company={company} routes={routes} students={students} schools={schools} drivers={drivers} crew={crew} reload={reload} />}
       {tab === 'drivers' && <DriversTab company={company} routes={routes} drivers={drivers} crew={crew} reload={reload} />}
@@ -108,34 +114,6 @@ function Live({ routes, drivers, crew }: { routes: Route[]; drivers: Driver[]; c
           </div>
         );
       })}
-    </div>
-  );
-}
-
-function AddressPicker({ value, onChange }: { value: { address: string; lat: number | null; lng: number | null }; onChange: (v: { address: string; lat: number | null; lng: number | null }) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
-  async function find() {
-    if (!value.address.trim()) return;
-    setBusy(true); setMsg('');
-    try {
-      const r = await geocode(value.address);
-      if (r) onChange({ ...value, lat: r.lat, lng: r.lng }); else setMsg('Endereço não encontrado. Toque no mapa para marcar o local.');
-    } catch { setMsg('Falha na busca. Toque no mapa para marcar o local.'); }
-    setBusy(false);
-  }
-  return (
-    <div className="stack">
-      <div className="row" style={{ alignItems: 'flex-end' }}>
-        <label style={{ flex: 1 }}>Endereço
-          <input value={value.address} onChange={(e) => onChange({ ...value, address: e.target.value })} placeholder="Rua, número, bairro, cidade" />
-        </label>
-        <button type="button" className="btn ghost sm" style={{ minHeight: 46 }} onClick={find} disabled={busy}>{busy ? 'Buscando…' : 'Localizar'}</button>
-      </div>
-      {msg && <p className="error">{msg}</p>}
-      <MapView pins={value.lat != null ? [{ id: 'p', lat: value.lat, lng: value.lng!, label: 'Local', color: '#F2A900', highlight: true }] : []}
-        onPick={(lat, lng) => onChange({ ...value, lat, lng })} />
-      <p className="muted small">{value.lat != null ? 'Local marcado. Toque no mapa para ajustar.' : 'Busque o endereço ou toque no mapa para marcar o local.'}</p>
     </div>
   );
 }
@@ -333,6 +311,95 @@ function DriversTab({ company, routes, drivers, crew, reload }: { company: Compa
   );
 }
 
+const LEAD_STATUS: Record<LeadStatus, string> = { novo: 'Novo', contatado: 'Contatado', matriculado: 'Matriculado', descartado: 'Descartado' };
+const waLink = (phone: string) => { const d = phone.replace(/\D/g, ''); return `https://wa.me/${d.length <= 11 ? '55' + d : d}`; };
+
+function LeadsTab({ company, routes, schools, leads, reload }: { company: Company; routes: Route[]; schools: School[]; leads: Lead[]; reload: () => void }) {
+  const [show, setShow] = useState<'abertos' | 'todos'>('abertos');
+  const [enrolling, setEnrolling] = useState<Lead | null>(null);
+  const [form, setForm] = useState({ route_id: '', school_id: '', fee: '' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function setStatus(l: Lead, status: LeadStatus) { await supabase.from('leads').update({ status }).eq('id', l.id); reload(); }
+  function startEnroll(l: Lead) {
+    // Escola da empresa mais perto da escola que o pai informou.
+    const near = schools.filter((x) => x.lat != null).map((x) => ({ x, d: km(x.lat!, x.lng!, l.school_lat, l.school_lng) })).sort((a, b) => a.d - b.d)[0];
+    setForm({ route_id: l.route_id ?? routes[0]?.id ?? '', school_id: near && near.d < 1.5 ? near.x.id : '', fee: l.quoted_price != null ? String(l.quoted_price).replace('.', ',') : '' });
+    setErr(''); setEnrolling(l);
+  }
+  async function enroll(e: React.FormEvent) {
+    e.preventDefault(); if (!enrolling) return;
+    const l = enrolling; setBusy(true); setErr('');
+    const { data: st, error } = await supabase.from('students').insert({
+      company_id: company.id, name: l.student_name, grade: l.grade, route_id: form.route_id || null, school_id: form.school_id || null,
+      address: l.home_address, lat: l.home_lat, lng: l.home_lng, monthly_fee: parseMoney(form.fee), stop_order: 99
+    }).select('id').single();
+    if (error || !st) { setBusy(false); setErr('Não foi possível criar o aluno.'); return; }
+    const subscriber = !!l.email;
+    await supabase.from('student_guardians').insert({ student_id: st.id, name: l.guardian_name, phone: l.phone, email: l.email, subscriber });
+    let note = '';
+    if (subscriber) {
+      const r = await adminUsers({ action: 'create_user', company_id: company.id, email: l.email, password: '123456', name: l.guardian_name });
+      note = r.error ? ` O login não foi criado: ${r.error}` : r.user_created ? ` Login criado: ${l.email} / senha 123456 (o app pede uma nova no primeiro acesso).` : ` ${l.email} já tinha login.`;
+    }
+    await supabase.from('leads').update({ status: 'matriculado' }).eq('id', l.id);
+    setBusy(false); setEnrolling(null); reload();
+    alert(`${l.student_name} foi matriculado.${note} Lembre de replanejar as paradas da van.`);
+  }
+  if (enrolling) return (
+    <form className="card" onSubmit={enroll}>
+      <h2>Matricular {enrolling.student_name}</h2>
+      <p className="muted small">Responsável: {enrolling.guardian_name} · {enrolling.phone}{enrolling.email ? ` · ${enrolling.email}` : ''}</p>
+      <div className="grid2 resp">
+        <label>Van<select value={form.route_id} onChange={(e) => setForm({ ...form, route_id: e.target.value })}>
+          <option value="">Sem van</option>{routes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+        <label>Escola<select value={form.school_id} onChange={(e) => setForm({ ...form, school_id: e.target.value })}>
+          <option value="">Selecione</option>{schools.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        <label>Mensalidade (R$)<input inputMode="decimal" value={form.fee} onChange={(e) => setForm({ ...form, fee: e.target.value })} /></label>
+      </div>
+      <p className="muted small">{enrolling.email ? 'Com e-mail: o responsável entra como assinante e o login é criado com a senha 123456.' : 'Sem e-mail: o responsável entra como não assinante (só contato). Você pode mudar depois na aba Alunos.'}</p>
+      {err && <p className="error">{err}</p>}
+      <div className="row wrap">
+        <button className="btn" disabled={busy}>{busy ? 'Matriculando…' : 'Matricular'}</button>
+        <button type="button" className="btn ghost" onClick={() => setEnrolling(null)}>Cancelar</button>
+      </div>
+    </form>
+  );
+  const list = leads.filter((l) => show === 'todos' || l.status === 'novo' || l.status === 'contatado');
+  return (
+    <div className="stack">
+      <div className="row between wrap">
+        <h2>Interessados</h2>
+        <div className="seg" role="radiogroup" aria-label="Mostrar">
+          <button type="button" role="radio" aria-checked={show === 'abertos'} className={show === 'abertos' ? 'on' : ''} onClick={() => setShow('abertos')}>Em aberto</button>
+          <button type="button" role="radio" aria-checked={show === 'todos'} className={show === 'todos' ? 'on' : ''} onClick={() => setShow('todos')}>Todos</button>
+        </div>
+      </div>
+      <p className="muted small">Famílias que acharam a sua van em <b>Procurar van escolar</b> e pediram contato.</p>
+      {list.length === 0 && <div className="card muted">Nenhum interessado {show === 'abertos' ? 'em aberto' : 'ainda'}.</div>}
+      {list.map((l) => (
+        <div key={l.id} className="card" style={{ gap: 8 }}>
+          <div className="row between wrap">
+            <b>{l.student_name}{l.grade ? ` · ${l.grade}` : ''}</b>
+            <span className={`pill ${l.status === 'novo' ? 'warn' : l.status === 'matriculado' ? 'ok' : 'pending'}`}>{LEAD_STATUS[l.status]}</span>
+          </div>
+          <div className="small">{l.guardian_name} · <a href={`tel:${l.phone}`}>{l.phone}</a>{l.email ? ` · ${l.email}` : ''}</div>
+          <div className="muted small">{l.home_address ?? 'Endereço no mapa'} → {l.school_name ?? 'escola'}</div>
+          <div className="muted small">{routes.find((r) => r.id === l.route_id)?.name ?? 'Van'}{l.est_pickup ? ` · busca estimada ${l.est_pickup}` : ''}{l.quoted_price != null ? ` · média mostrada ${brl(Number(l.quoted_price))}` : ''} · {new Date(l.created_at).toLocaleDateString('pt-BR')}</div>
+          {l.status !== 'matriculado' && l.status !== 'descartado' && (
+            <div className="row wrap">
+              <a className="btn sm" href={waLink(l.phone)} target="_blank" rel="noreferrer" onClick={() => l.status === 'novo' && setStatus(l, 'contatado')}>WhatsApp</a>
+              {l.status === 'novo' && <button className="btn ghost sm" onClick={() => setStatus(l, 'contatado')}>Marcar contatado</button>}
+              <button className="btn ghost sm" onClick={() => startEnroll(l)}>Matricular</button>
+              <button className="btn ghost sm" onClick={() => setStatus(l, 'descartado')}>Descartar</button>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Planner({ route, students, schools, onClose }: { route: Route; students: Student[]; schools: School[]; onClose: () => void }) {
   const [dir, setDir] = useState<Dir>('ida');
   const [plans, setPlans] = useState<Record<Dir, PlanStop[]>>(() => ({ ida: buildPlan(route, students, schools, 'ida'), volta: buildPlan(route, students, schools, 'volta') }));
@@ -429,16 +496,17 @@ function Planner({ route, students, schools, onClose }: { route: Route; students
 
 function SchoolsTab({ company, schools, students, reload }: { company: Company; schools: School[]; students: Student[]; reload: () => void }) {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
-  const [f, setF] = useState({ name: '', address: '', lat: null as number | null, lng: null as number | null });
+  const [f, setF] = useState({ name: '', address: '', lat: null as number | null, lng: null as number | null, entry: '', exit: '' });
   const [err, setErr] = useState('');
   function open(s?: School) {
     setErr('');
-    setF(s ? { name: s.name, address: s.address ?? '', lat: s.lat, lng: s.lng } : { name: '', address: '', lat: null, lng: null });
+    setF(s ? { name: s.name, address: s.address ?? '', lat: s.lat, lng: s.lng, entry: s.entry_time?.slice(0, 5) ?? '', exit: s.exit_time?.slice(0, 5) ?? '' }
+      : { name: '', address: '', lat: null, lng: null, entry: '', exit: '' });
     setEditing(s ? s.id : 'new');
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    const row = { company_id: company.id, name: f.name.trim(), address: f.address.trim() || null, lat: f.lat, lng: f.lng };
+    const row = { company_id: company.id, name: f.name.trim(), address: f.address.trim() || null, lat: f.lat, lng: f.lng, entry_time: f.entry || null, exit_time: f.exit || null };
     const { error } = editing === 'new' ? await supabase.from('schools').insert(row) : await supabase.from('schools').update(row).eq('id', editing!);
     if (error) { setErr('Não foi possível salvar.'); return; }
     setEditing(null); reload();
@@ -451,6 +519,11 @@ function SchoolsTab({ company, schools, students, reload }: { company: Company; 
     <form className="card" onSubmit={save}>
       <h2>{editing === 'new' ? 'Nova escola' : 'Editar escola'}</h2>
       <label>Nome da escola<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+      <div className="grid2">
+        <label>Entrada (manhã)<input type="time" value={f.entry} onChange={(e) => setF({ ...f, entry: e.target.value })} /></label>
+        <label>Saída<input type="time" value={f.exit} onChange={(e) => setF({ ...f, exit: e.target.value })} /></label>
+      </div>
+      <p className="muted small">O horário de entrada é usado para estimar o horário de busca para pais que procuram van.</p>
       <AddressPicker value={{ address: f.address, lat: f.lat, lng: f.lng }} onChange={(v) => setF({ ...f, ...v })} />
       {err && <p className="error">{err}</p>}
       <div className="row wrap">
@@ -468,7 +541,7 @@ function SchoolsTab({ company, schools, students, reload }: { company: Company; 
         <button key={s.id} className="list-item" style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit' }} onClick={() => open(s)}>
           <div style={{ flex: 1 }}>
             <b>{s.name}</b>
-            <div className="muted small">{s.address ?? 'Sem endereço'} · {students.filter((x) => x.school_id === s.id).length} alunos</div>
+            <div className="muted small">{s.address ?? 'Sem endereço'} · {students.filter((x) => x.school_id === s.id).length} alunos{s.entry_time ? ` · entrada ${s.entry_time.slice(0, 5)}` : ''}{s.exit_time ? ` · saída ${s.exit_time.slice(0, 5)}` : ''}</div>
           </div>
           {s.lat == null && <span className="pill pending">Sem local</span>}
         </button>
@@ -479,7 +552,9 @@ function SchoolsTab({ company, schools, students, reload }: { company: Company; 
 
 type GForm = { id?: string; name: string; email: string; phone: string; subscriber: boolean; hadLogin?: boolean; password?: string };
 const emptyG: GForm = { name: '', email: '', phone: '', subscriber: true };
-const emptyStudent = { name: '', grade: '', route_id: '', school_id: '', stop_order: 1, address: '', lat: null as number | null, lng: null as number | null };
+const emptyStudent = { name: '', grade: '', route_id: '', school_id: '', stop_order: 1, address: '', lat: null as number | null, lng: null as number | null, fee: '' };
+const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const parseMoney = (t: string) => { const v = Number(t.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return t.trim() && Number.isFinite(v) ? v : null; };
 
 function StudentsTab({ company, routes, schools, students, guardians, reload }: { company: Company; routes: Route[]; schools: School[]; students: Student[]; guardians: Guardian[]; reload: () => void }) {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
@@ -491,7 +566,7 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
   function open(s?: Student) {
     setErr('');
     if (!s) { setF({ ...emptyStudent, route_id: filter || routes[0]?.id || '' }); setGs([{ ...emptyG }]); setEditing('new'); return; }
-    setF({ name: s.name, grade: s.grade ?? '', route_id: s.route_id ?? '', school_id: s.school_id ?? '', stop_order: s.stop_order, address: s.address ?? '', lat: s.lat, lng: s.lng });
+    setF({ name: s.name, grade: s.grade ?? '', route_id: s.route_id ?? '', school_id: s.school_id ?? '', stop_order: s.stop_order, address: s.address ?? '', lat: s.lat, lng: s.lng, fee: s.monthly_fee != null ? String(s.monthly_fee).replace('.', ',') : '' });
     const mine = guardians.filter((g) => g.student_id === s.id).map((g) => ({ id: g.id, name: g.name ?? '', email: g.email ?? '', phone: g.phone ?? '', subscriber: g.subscriber, hadLogin: g.subscriber && !!g.email }));
     setGs(mine.length ? mine : [{ ...emptyG }]);
     setEditing(s.id);
@@ -501,7 +576,7 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
     const bad = gs.find((g) => g.subscriber && !g.email.trim());
     if (bad) { setErr(`Assinante precisa de e-mail de login${bad.name ? ` (${bad.name})` : ''}. Ou marque como não assinante.`); return; }
     const row = { company_id: company.id, name: f.name.trim(), grade: f.grade.trim() || null, route_id: f.route_id || null, school_id: f.school_id || null,
-      stop_order: Number(f.stop_order) || 0, address: f.address.trim() || null, lat: f.lat, lng: f.lng };
+      stop_order: Number(f.stop_order) || 0, address: f.address.trim() || null, lat: f.lat, lng: f.lng, monthly_fee: parseMoney(f.fee) };
     let sid = editing as string;
     if (editing === 'new') {
       const { data, error } = await supabase.from('students').insert(row).select('id').single();
@@ -555,7 +630,9 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
             {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
+        <label>Mensalidade (R$)<input inputMode="decimal" value={f.fee} onChange={(e) => setF({ ...f, fee: e.target.value })} placeholder="Ex.: 450,00" /></label>
       </div>
+      <p className="muted small">A mensalidade é o valor que a família paga à van por este aluno. Cada aluno pode ter um valor diferente.</p>
       <h3>Endereço de embarque</h3>
       <AddressPicker value={{ address: f.address, lat: f.lat, lng: f.lng }} onChange={(v) => setF({ ...f, ...v })} />
       <h3>Responsáveis</h3>
@@ -621,6 +698,7 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
           {guardians.some((g) => g.student_id === s.id && g.subscriber)
             ? <span className="pill ok">Assinante</span>
             : guardians.some((g) => g.student_id === s.id) && <span className="pill pending">Não assinante</span>}
+          <span className="small" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{s.monthly_fee != null ? brl(Number(s.monthly_fee)) : <span className="muted">sem valor</span>}</span>
           {s.lat == null && <span className="pill pending">Sem local</span>}
         </button>
       ))}
