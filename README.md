@@ -93,3 +93,12 @@ No cadastro do aluno, cada responsável é **Assinante** ou **Não assinante**.
 - Trocar de um para o outro vale na hora: o acesso é controlado no banco (RLS) e nas notificações.
 - O painel mostra a % de alunos com assinatura e quantos responsáveis não são assinantes.
 - Na demonstração, `pais.sol20@teste.com` e `pais.amiga20@teste.com` estão como não assinantes.
+
+## Faturamento (admin geral)
+
+No painel do admin há o bloco **Faturamento das assinaturas**:
+- Total de alunos e de assinantes (responsáveis assinantes, contados uma vez por e-mail em cada empresa).
+- **Ticket médio** por assinante por mês, editável na tela e salvo no banco (`platform_settings`). Começa em R$ 50.
+- **Faturamento mensal** = assinantes × ticket, mais o valor anual.
+- **Se todos assinassem** = (assinantes + não assinantes) × ticket, e quanto ainda não foi capturado.
+- A tabela por empresa mostra assinantes e faturamento de cada uma.

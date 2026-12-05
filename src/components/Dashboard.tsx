@@ -12,6 +12,49 @@ export type DashRow = {
 type K = Exclude<keyof DashRow, 'company_id' | 'company_name' | 'active'>;
 const sum = (l: DashRow[], k: K) => l.reduce((a, x) => a + x[k], 0);
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
+const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+// Faturamento estimado das assinaturas (só o admin geral). Ticket médio editável, salvo no banco.
+function Revenue({ rows, price, setPrice }: { rows: DashRow[]; price: number | null; setPrice: (v: number) => void }) {
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { if (price != null) setDraft(price.toFixed(2).replace('.', ',')); }, [price]);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const v = Number(draft.replace(/\./g, '').replace(',', '.'));
+    if (!Number.isFinite(v) || v < 0) return;
+    setSaving(true);
+    await supabase.from('platform_settings').update({ subscription_price: v, updated_at: new Date().toISOString() }).eq('id', 1);
+    setPrice(v); setSaving(false);
+  }
+  if (price == null) return null;
+  const students = sum(rows, 'students');
+  const subs = sum(rows, 'guardians');
+  const non = sum(rows, 'guardians_non_subscribers');
+  const mrr = subs * price;
+  const potential = (subs + non) * price;
+  return (
+    <>
+      <div className="eyebrow">Faturamento das assinaturas</div>
+      <div className="stats" role="list">
+        <Tile label="Alunos (total)" value={students} hint={`${sum(rows, 'students_subscribed')} com assinatura`} />
+        <Tile label="Assinantes" value={subs} hint={`${non} não assinantes`} />
+        <div className="stat" role="listitem">
+          <form onSubmit={save} className="row" style={{ gap: 6 }}>
+            <span style={{ fontWeight: 700 }}>R$</span>
+            <input aria-label="Ticket médio por assinante" inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value)}
+              style={{ minHeight: 40, padding: '4px 10px', fontSize: 20, fontWeight: 700, width: 110 }} />
+            {draft !== price.toFixed(2).replace('.', ',') && <button className="btn sm" disabled={saving}>{saving ? '…' : 'Salvar'}</button>}
+          </form>
+          <span>Ticket médio por assinante / mês</span>
+        </div>
+        <Tile label="Faturamento mensal" value={brl(mrr)} hint={`${brl(mrr * 12)} por ano`} tone="ok" />
+        <Tile label="Se todos assinassem" value={brl(potential)} hint={`${brl(potential - mrr)} ainda não capturados`} />
+      </div>
+    </>
+  );
+}
+
 
 // O que precisa de atenção, com onde resolver.
 const ISSUES: { k: K; one: string; many: string; where: string; urgent?: boolean }[] = [
@@ -38,6 +81,12 @@ function Tile({ label, value, hint, tone }: { label: string; value: string | num
 export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) {
   const [rows, setRows] = useState<DashRow[] | null>(null);
   const [at, setAt] = useState<Date | null>(null);
+  const [price, setPrice] = useState<number | null>(null);
+  useEffect(() => {
+    if (scope !== 'platform') return;
+    supabase.from('platform_settings').select('subscription_price').eq('id', 1).single()
+      .then(({ data }) => setPrice(Number(data?.subscription_price ?? 50)));
+  }, [scope]);
   const load = useCallback(async () => {
     const { data } = await supabase.rpc('dashboard');
     setRows((data ?? []) as DashRow[]); setAt(new Date());
@@ -77,6 +126,8 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
         <Tile label="Viagens hoje" value={s('trips_today')} hint={`${s('trips_7d')} nos últimos 7 dias`} />
       </div>
 
+      {scope === 'platform' && <Revenue rows={all} price={price} setPrice={setPrice} />}
+
       <div className="eyebrow">Cadastro</div>
       <div className="stats" role="list">
         {scope === 'platform' && <Tile label="Empresas ativas" value={all.filter((r) => r.active).length} hint={`${all.length} no total`} />}
@@ -112,7 +163,7 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
           <div className="table-wrap">
             <table className="dash">
               <thead>
-                <tr><th>Empresa</th><th>Vans</th><th>Motoristas</th><th>Alunos</th><th>Escolas</th><th>Assinatura</th><th>Em rota</th><th>Viagens hoje</th><th>7 dias</th><th>Notificações</th><th>Pendências</th></tr>
+                <tr><th>Empresa</th><th>Vans</th><th>Motoristas</th><th>Alunos</th><th>Escolas</th><th>Assinantes</th><th>Faturamento/mês</th><th>Alunos c/ assinatura</th><th>Em rota</th><th>Viagens hoje</th><th>7 dias</th><th>Notificações</th><th>Pendências</th></tr>
               </thead>
               <tbody>
                 {all.map((r) => {
@@ -121,7 +172,7 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
                     <tr key={r.company_id} className={r.active ? '' : 'off'}>
                       <th scope="row">{r.company_name}{!r.active && <span className="muted small"> · inativa</span>}</th>
                       <td>{r.vans}</td><td>{r.drivers}</td><td>{r.students}</td><td>{r.schools}</td>
-                      <td>{pct(r.students_subscribed, r.students)}</td><td>{r.active_trips}</td><td>{r.trips_today}</td><td>{r.trips_7d}</td>
+                      <td>{r.guardians}</td><td>{price != null ? brl(r.guardians * price) : '–'}</td><td>{pct(r.students_subscribed, r.students)}</td><td>{r.active_trips}</td><td>{r.trips_today}</td><td>{r.trips_7d}</td>
                       <td>{pct(r.guardians_push, r.guardians)}</td>
                       <td>{p ? <span className="pill warn">{p}</span> : <span className="pill ok">ok</span>}</td>
                     </tr>
