@@ -8,6 +8,7 @@ import Owner from './pages/Owner';
 import Driver from './pages/Driver';
 import Parent from './pages/Parent';
 import Admin from './pages/Admin';
+import ChangePassword from './pages/ChangePassword';
 
 export type Roles = { admin: boolean; owner: boolean; driver: boolean; parent: boolean };
 
@@ -73,6 +74,7 @@ export default function App() {
 
   if (session === undefined || (session && !roles)) return <div className="center muted">Carregando…</div>;
   if (!session) return <Login />;
+  if (session.user.user_metadata?.must_change_password) return <ChangePassword onDone={() => supabase.auth.refreshSession()} />;
 
   return (
     <Routes>

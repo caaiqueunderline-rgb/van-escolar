@@ -155,6 +155,12 @@ function RoutesTab({ company, routes, students, schools, reload }: { company: Co
     }
     setEditing(null); reload();
   }
+  async function resetDriver() {
+    const email = f.driver_email.trim().toLowerCase();
+    if (!confirm(`Resetar a senha de ${email} para 123456? No próximo login, ele terá que criar uma senha nova.`)) return;
+    const r = await adminUsers({ action: 'reset_password', company_id: company.id, email });
+    alert(r.error ?? `Senha de ${email} resetada para 123456.`);
+  }
   async function remove() {
     if (!confirm('Apagar esta rota? Os alunos ficam sem rota.')) return;
     await supabase.from('routes').delete().eq('id', editing!); setEditing(null); reload();
@@ -177,6 +183,7 @@ function RoutesTab({ company, routes, students, schools, reload }: { company: Co
       <div className="row wrap">
         <button className="btn">Salvar</button>
         <button type="button" className="btn ghost" onClick={() => setEditing(null)}>Cancelar</button>
+        {editing !== 'new' && f.driver_email && <button type="button" className="btn ghost" onClick={resetDriver}>Resetar senha do motorista</button>}
         {editing !== 'new' && <button type="button" className="btn danger" onClick={remove}>Apagar</button>}
       </div>
     </form>
@@ -397,6 +404,11 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
     }
     setEditing(null); reload();
   }
+  async function resetPassword(email: string) {
+    if (!confirm(`Resetar a senha de ${email} para 123456? No próximo login, ele terá que criar uma senha nova.`)) return;
+    const r = await adminUsers({ action: 'reset_password', company_id: company.id, email });
+    alert(r.error ?? `Senha de ${email} resetada para 123456. No próximo login, será pedida uma senha nova.`);
+  }
   async function remove() {
     if (!confirm('Apagar este aluno?')) return;
     await supabase.from('students').delete().eq('id', editing!); setEditing(null); reload();
@@ -430,9 +442,16 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
           <label>Nome<input value={g.name} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} /></label>
           <label>E-mail<input type="email" value={g.email} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, email: e.target.value } : x))} /></label>
           <label>Telefone<input type="tel" value={g.phone} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, phone: e.target.value } : x))} /></label>
-          <label>Senha de acesso<input minLength={6} value={g.password ?? ''} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, password: e.target.value } : x))} placeholder={g.id ? 'Já tem login' : 'Mín. 6 caracteres'} /></label>
+          {g.id ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, justifyContent: 'flex-end' }}>
+              <span className="small" style={{ fontWeight: 600 }}>Login: {g.email}</span>
+              <button type="button" className="btn ghost sm" onClick={() => resetPassword(g.email)}>Resetar senha (volta para 123456)</button>
+            </div>
+          ) : (
+            <label>Senha de acesso<input minLength={6} value={g.password ?? ''} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, password: e.target.value } : x))} placeholder="Mín. 6 caracteres" /></label>
+          )}
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-            <button type="button" className="btn ghost sm" onClick={() => setGs(gs.filter((_, j) => j !== i))}>Remover</button>
+            <button type="button" className="btn ghost sm" onClick={() => setGs(gs.filter((_, j) => j !== i))}>Remover responsável</button>
           </div>
         </div>
       ))}

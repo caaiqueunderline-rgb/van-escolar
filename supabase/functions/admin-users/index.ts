@@ -28,7 +28,7 @@ async function ensureUser(email: string, password: string, name?: string) {
   const existing = await findUser(email);
   if (existing) return { id: existing.id, created: false };
   if (!password || password.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
-  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: name ? { name } : {} });
+  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { ...(name ? { name } : {}), must_change_password: true } });
   if (error) throw error;
   return { id: data.user.id, created: true };
 }
@@ -64,12 +64,26 @@ Deno.serve(async (req) => {
     }
 
     if (p.action === 'reset_password') {
-      if (!isAdmin) return json({ error: 'Sem permissão.' }, 403);
+      // Admin troca qualquer senha. A empresa troca a de pais e motoristas ligados a ela.
+      let allowed = !!isAdmin;
+      if (!allowed && p.company_id) {
+        const { data: c } = await admin.from('companies').select('owner_id').eq('id', p.company_id).maybeSingle();
+        if (c && c.owner_id === callerId) {
+          const { data: drv } = await admin.from('routes').select('id').eq('company_id', p.company_id).eq('driver_email', email).limit(1);
+          const { data: st } = await admin.from('students').select('id').eq('company_id', p.company_id);
+          const ids = (st ?? []).map((x) => x.id);
+          const { data: g } = ids.length ? await admin.from('student_guardians').select('id').eq('email', email).in('student_id', ids).limit(1) : { data: [] };
+          allowed = (drv?.length ?? 0) > 0 || (g?.length ?? 0) > 0;
+        }
+      }
+      if (!allowed) return json({ error: 'Sem permissão para trocar a senha deste usuário.' }, 403);
       const u = await findUser(email);
-      if (!u) return json({ error: 'Usuário não encontrado.' }, 404);
-      const { error } = await admin.auth.admin.updateUserById(u.id, { password: p.password });
+      if (!u) return json({ error: 'Este e-mail ainda não tem login. Cadastre uma senha para criar.' }, 404);
+      const password = p.password ? String(p.password) : '123456';
+      if (password.length < 6) return json({ error: 'A senha precisa ter pelo menos 6 caracteres.' }, 400);
+      const { error } = await admin.auth.admin.updateUserById(u.id, { password, user_metadata: { ...(u.user_metadata ?? {}), must_change_password: true } });
       if (error) throw error;
-      return json({ ok: true });
+      return json({ ok: true, password });
     }
     return json({ error: 'Ação inválida.' }, 400);
   } catch (e) {

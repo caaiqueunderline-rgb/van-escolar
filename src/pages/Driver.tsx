@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 import { TopBar } from '../App';
 import MapView, { type Pin } from '../components/MapView';
+import NavLauncher, { type NavStop } from '../components/NavLauncher';
 import type { Absence, EventType, PlanStop, Route, School, Student, Trip, TripEvent } from '../types';
 import { buildPlan, stopKey, stopPoint } from '../plan';
 import { hhmm, km, startOfToday, statusFromEvents, statusLabel, todayISO } from '../lib';
@@ -175,6 +176,11 @@ function RouteRunner({ route, userId }: { route: Route; userId: string }) {
     for (const k of schoolKids(sid)) if (stOf(k.id) === 'boarded') await addEvent('dropped', k.id);
   }
 
+  const navStops: NavStop[] = plan.filter((p) => !stopDone(p)).map((p) => {
+    const pt = stopPoint(p, students, schools);
+    return pt ? { ...pt, label: nameOf(p) } : null;
+  }).filter(Boolean) as NavStop[];
+
   const pins: Pin[] = plan.map((p, i) => {
     const pt = stopPoint(p, students, schools); if (!pt) return null;
     const isSchool = p.type === 'school';
@@ -204,6 +210,8 @@ function RouteRunner({ route, userId }: { route: Route; userId: string }) {
       </div>
 
       {(pins.length > 0 || pos) && <MapView pins={pins} van={pos} follow={tracking} />}
+
+      {navStops.length > 0 && <NavLauncher stops={navStops} />}
 
       <div className="stack">
         <div className="eyebrow">Paradas {trip ? (dir === 'ida' ? 'da ida' : 'da volta') : ''}</div>
