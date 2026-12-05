@@ -2,11 +2,14 @@
 
 Sistema de acompanhamento de van escolar em tempo real. Funciona no navegador e pode ser instalado no celular (PWA).
 
-- **Dono da frota:** cadastra rotas, motoristas e alunos, e vê as vans ao vivo.
+- **Admin da plataforma:** cadastra as empresas de transporte (clientes) e o login de cada uma.
+- **Empresa de van:** cadastra rotas, motoristas e alunos (com os logins deles) e vê as vans ao vivo.
 - **Motorista:** inicia a ida ou a volta, envia o GPS e marca embarcou/faltou/desembarcou.
 - **Pais:** veem a van no mapa, o status do filho, recebem avisos e informam ausência.
 
-Login sem senha: a pessoa recebe um código de 6 dígitos no e-mail. O perfil é descoberto pelo e-mail cadastrado pelo dono.
+Um só site para todos: cada pessoa entra com e-mail e senha e cai na tela do seu perfil.
+Não há cadastro aberto: o admin cria a empresa, e a empresa cria os logins de motoristas e pais
+(Edge Function `supabase/functions/admin-users`).
 
 ## Tecnologia
 - React + Vite + TypeScript, PWA com `vite-plugin-pwa`
@@ -26,8 +29,8 @@ npm run dev
 ```
 
 ## Configuração do Supabase (uma vez)
-1. **Authentication → Email Templates → Magic Link**: inclua o código no e-mail, por exemplo:
-   `<h2>Seu código de acesso</h2><p style="font-size:28px"><b>{{ .Token }}</b></p>`
+1. Recomendado: em **Authentication → Sign In / Providers**, desligue **Allow new users to sign up**
+   (os logins são criados pelo admin e pelas empresas).
 2. **Authentication → URL Configuration**: em *Site URL* coloque o endereço publicado
    (ex.: `https://SEU-USUARIO.github.io/van-escolar/`) e adicione o mesmo em *Redirect URLs*.
 3. O e-mail padrão do Supabase envia poucas mensagens por hora. Antes de usar com clientes, configure um

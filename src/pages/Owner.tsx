@@ -5,6 +5,7 @@ import { TopBar } from '../App';
 import MapView, { type Pin } from '../components/MapView';
 import type { Company, Guardian, Route, Student, Trip } from '../types';
 import { geocode, hhmm, startOfToday } from '../lib';
+import { adminUsers } from '../api';
 
 export default function Owner({ session }: { session: Session }) {
   const [company, setCompany] = useState<Company | null | undefined>(undefined);
@@ -34,7 +35,9 @@ export default function Owner({ session }: { session: Session }) {
   useEffect(() => { reload(); }, [reload]);
 
   if (company === undefined) return <div className="center muted">Carregando…</div>;
-  if (company === null) return <CreateCompany onCreated={setCompany} />;
+  if (company === null) return (
+    <div className="app"><TopBar /><div className="card">Sua empresa ainda não está ativa. Fale com o administrador da plataforma.</div></div>
+  );
 
   return (
     <div className="app wide">
@@ -47,30 +50,6 @@ export default function Owner({ session }: { session: Session }) {
       {tab === 'live' && <Live routes={routes} />}
       {tab === 'routes' && <RoutesTab company={company} routes={routes} reload={reload} />}
       {tab === 'students' && <StudentsTab company={company} routes={routes} students={students} guardians={guardians} reload={reload} />}
-    </div>
-  );
-}
-
-function CreateCompany({ onCreated }: { onCreated: (c: Company) => void }) {
-  const [name, setName] = useState('');
-  const [err, setErr] = useState('');
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const { data, error } = await supabase.from('companies').insert({ name: name.trim() }).select().single();
-    if (error) setErr('Não foi possível criar. Tente de novo.'); else onCreated(data);
-  }
-  return (
-    <div className="app">
-      <TopBar />
-      <h1>Cadastre sua frota</h1>
-      <p className="muted">Depois você cadastra as rotas, os motoristas e os alunos. Pais e motoristas entram com o e-mail que você cadastrar.</p>
-      <form className="card" onSubmit={submit}>
-        <label>Nome da empresa ou do transporte
-          <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Transporte Escolar Tio João" />
-        </label>
-        <button className="btn big">Criar</button>
-        {err && <p className="error">{err}</p>}
-      </form>
     </div>
   );
 }
@@ -145,7 +124,7 @@ function AddressPicker({ value, onChange }: { value: { address: string; lat: num
   );
 }
 
-const emptyRoute = { name: '', shift: 'ida' as 'ida' | 'volta', school_name: '', address: '', lat: null as number | null, lng: null as number | null, driver_name: '', driver_email: '', van_plate: '' };
+const emptyRoute = { name: '', shift: 'ida' as 'ida' | 'volta', school_name: '', address: '', lat: null as number | null, lng: null as number | null, driver_name: '', driver_email: '', driver_password: '', van_plate: '' };
 
 function RoutesTab({ company, routes, reload }: { company: Company; routes: Route[]; reload: () => void }) {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
@@ -154,7 +133,7 @@ function RoutesTab({ company, routes, reload }: { company: Company; routes: Rout
   function open(r?: Route) {
     setErr('');
     if (!r) { setF(emptyRoute); setEditing('new'); return; }
-    setF({ name: r.name, shift: r.shift, school_name: r.school_name, address: '', lat: r.school_lat, lng: r.school_lng, driver_name: r.driver_name ?? '', driver_email: r.driver_email ?? '', van_plate: r.van_plate ?? '' });
+    setF({ name: r.name, shift: r.shift, school_name: r.school_name, address: '', lat: r.school_lat, lng: r.school_lng, driver_name: r.driver_name ?? '', driver_email: r.driver_email ?? '', driver_password: '', van_plate: r.van_plate ?? '' });
     setEditing(r.id);
   }
   async function save(e: React.FormEvent) {
@@ -163,6 +142,11 @@ function RoutesTab({ company, routes, reload }: { company: Company; routes: Rout
       driver_name: f.driver_name.trim() || null, driver_email: f.driver_email.trim().toLowerCase() || null, van_plate: f.van_plate.trim().toUpperCase() || null };
     const { error } = editing === 'new' ? await supabase.from('routes').insert(row) : await supabase.from('routes').update(row).eq('id', editing!);
     if (error) { setErr('Não foi possível salvar.'); return; }
+    if (row.driver_email && f.driver_password) {
+      const r = await adminUsers({ action: 'create_user', company_id: company.id, email: row.driver_email, password: f.driver_password, name: row.driver_name });
+      if (r.error) { setErr(`Rota salva, mas o login do motorista falhou: ${r.error}`); reload(); return; }
+      if (r.user_created === false) alert(`${row.driver_email} já tinha login. A senha dele não foi alterada.`);
+    }
     setEditing(null); reload();
   }
   async function remove() {
@@ -178,6 +162,7 @@ function RoutesTab({ company, routes, reload }: { company: Company; routes: Rout
         <label>Placa da van<input value={f.van_plate} onChange={(e) => setF({ ...f, van_plate: e.target.value })} placeholder="ABC1D23" /></label>
         <label>Nome do motorista<input value={f.driver_name} onChange={(e) => setF({ ...f, driver_name: e.target.value })} /></label>
         <label>E-mail do motorista<input type="email" value={f.driver_email} onChange={(e) => setF({ ...f, driver_email: e.target.value })} placeholder="Ele entra no app com este e-mail" /></label>
+        <label>Senha do motorista<input value={f.driver_password} minLength={6} onChange={(e) => setF({ ...f, driver_password: e.target.value })} placeholder="Só para criar o login (mín. 6)" /></label>
       </div>
       <h3>Localização da escola</h3>
       <AddressPicker value={{ address: f.address, lat: f.lat, lng: f.lng }} onChange={(v) => setF({ ...f, ...v })} />
@@ -206,7 +191,7 @@ function RoutesTab({ company, routes, reload }: { company: Company; routes: Rout
   );
 }
 
-type GForm = { id?: string; name: string; email: string; phone: string };
+type GForm = { id?: string; name: string; email: string; phone: string; password?: string };
 const emptyStudent = { name: '', grade: '', route_id: '', stop_order: 1, address: '', lat: null as number | null, lng: null as number | null };
 
 function StudentsTab({ company, routes, students, guardians, reload }: { company: Company; routes: Route[]; students: Student[]; guardians: Guardian[]; reload: () => void }) {
@@ -245,6 +230,11 @@ function StudentsTab({ company, routes, students, guardians, reload }: { company
       const r = { student_id: sid, email: g.email.trim().toLowerCase(), name: g.name.trim() || null, phone: g.phone.trim() || null };
       const { error } = g.id ? await supabase.from('student_guardians').update(r).eq('id', g.id) : await supabase.from('student_guardians').insert(r);
       if (error) { setErr(`Não foi possível salvar o responsável ${r.email}.`); reload(); return; }
+      if (g.password) {
+        const res = await adminUsers({ action: 'create_user', company_id: company.id, email: r.email, password: g.password, name: r.name });
+        if (res.error) { setErr(`Login de ${r.email} não criado: ${res.error}`); reload(); return; }
+        if (res.user_created === false) alert(`${r.email} já tinha login. A senha não foi alterada.`);
+      }
     }
     setEditing(null); reload();
   }
@@ -270,12 +260,13 @@ function StudentsTab({ company, routes, students, guardians, reload }: { company
       <h3>Endereço de embarque</h3>
       <AddressPicker value={{ address: f.address, lat: f.lat, lng: f.lng }} onChange={(v) => setF({ ...f, ...v })} />
       <h3>Responsáveis</h3>
-      <p className="muted small">Eles entram no app com este e-mail e veem só este aluno.</p>
+      <p className="muted small">Eles entram no app com este e-mail e a senha, e veem só este aluno. Preencha a senha só para criar o login.</p>
       {gs.map((g, i) => (
         <div key={i} className="grid2 resp" style={{ borderTop: '1px solid var(--hairline)', paddingTop: 12 }}>
           <label>Nome<input value={g.name} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} /></label>
           <label>E-mail<input type="email" value={g.email} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, email: e.target.value } : x))} /></label>
           <label>Telefone<input type="tel" value={g.phone} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, phone: e.target.value } : x))} /></label>
+          <label>Senha de acesso<input minLength={6} value={g.password ?? ''} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, password: e.target.value } : x))} placeholder={g.id ? 'Já tem login' : 'Mín. 6 caracteres'} /></label>
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
             <button type="button" className="btn ghost sm" onClick={() => setGs(gs.filter((_, j) => j !== i))}>Remover</button>
           </div>
