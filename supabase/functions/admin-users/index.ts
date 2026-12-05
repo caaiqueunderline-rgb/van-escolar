@@ -69,7 +69,7 @@ Deno.serve(async (req) => {
       if (!allowed && p.company_id) {
         const { data: c } = await admin.from('companies').select('owner_id').eq('id', p.company_id).maybeSingle();
         if (c && c.owner_id === callerId) {
-          const { data: drv } = await admin.from('routes').select('id').eq('company_id', p.company_id).eq('driver_email', email).limit(1);
+          const { data: drv } = await admin.from('drivers').select('id').eq('company_id', p.company_id).eq('email', email).limit(1);
           const { data: st } = await admin.from('students').select('id').eq('company_id', p.company_id);
           const ids = (st ?? []).map((x) => x.id);
           const { data: g } = ids.length ? await admin.from('student_guardians').select('id').eq('email', email).in('student_id', ids).limit(1) : { data: [] };

@@ -65,7 +65,7 @@ export default function App() {
       const [a, c, r, g] = await Promise.all([
         supabase.from('platform_admins').select('user_id', { count: 'exact', head: true }).eq('user_id', session.user.id),
         supabase.from('companies').select('id', { count: 'exact', head: true }).eq('owner_id', session.user.id),
-        supabase.from('routes').select('id', { count: 'exact', head: true }).eq('driver_email', email),
+        supabase.from('drivers').select('id', { count: 'exact', head: true }).eq('email', email).eq('active', true),
         supabase.from('student_guardians').select('id', { count: 'exact', head: true }).eq('email', email)
       ]);
       setRoles({ admin: (a.count ?? 0) > 0, owner: (c.count ?? 0) > 0, driver: (r.count ?? 0) > 0, parent: (g.count ?? 0) > 0 });

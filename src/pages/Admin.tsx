@@ -7,6 +7,8 @@ import { hhmm, startOfToday } from '../lib';
 import type { Company } from '../types';
 
 type C = Company & { owner_email: string | null; owner_name: string | null; phone: string | null; active: boolean; created_at: string };
+type Stat = { company_id: string; vans: number; drivers: number; students: number; schools: number; guardians: number; active_trips: number };
+const sum = (l: Stat[], k: keyof Omit<Stat, 'company_id'>) => l.reduce((a, x) => a + x[k], 0);
 const empty = { name: '', owner_name: '', email: '', phone: '', password: '' };
 
 function LiveFleet({ companies }: { companies: C[] }) {
@@ -17,7 +19,7 @@ function LiveFleet({ companies }: { companies: C[] }) {
   async function load() {
     const [t, r, d] = await Promise.all([
       supabase.from('trips').select('*').eq('status', 'active').gte('started_at', startOfToday()),
-      supabase.from('routes').select('id, name, company_id, driver_name, van_plate'),
+      supabase.from('routes').select('id, name, company_id, van_plate'),
       supabase.rpc('demo_running')
     ]);
     setTrips(t.data ?? []); setRoutes(r.data ?? []); setRunning(d.data ?? 0);
@@ -41,7 +43,7 @@ function LiveFleet({ companies }: { companies: C[] }) {
     const ci = companies.findIndex((c) => c.id === r?.company_id);
     const c = companies[ci];
     return { id: t.id, lat: t.last_lat, lng: t.last_lng, num: r?.name?.match(/\d+/)?.[0] ?? 'V', color: colors[Math.max(0, ci) % colors.length],
-      label: `${c?.name ?? ''} · ${r?.name ?? 'Van'} · ${r?.driver_name ?? ''}${t.last_at ? ` · ${hhmm(t.last_at)}` : ''}` };
+      label: `${c?.name ?? ''} · ${r?.name ?? 'Van'} · ${t.driver_name ?? ''}${t.last_at ? ` · ${hhmm(t.last_at)}` : ''}` };
   });
   return (
     <div className="card">
@@ -64,9 +66,25 @@ function LiveFleet({ companies }: { companies: C[] }) {
   );
 }
 
+function Totals({ companies, stats }: { companies: C[]; stats: Stat[] }) {
+  const tiles = [
+    ['Empresas', companies.filter((c) => c.active).length],
+    ['Vans', sum(stats, 'vans')],
+    ['Motoristas', sum(stats, 'drivers')],
+    ['Alunos', sum(stats, 'students')],
+    ['Responsáveis', sum(stats, 'guardians')],
+    ['Em rota agora', sum(stats, 'active_trips')]
+  ] as const;
+  return (
+    <div className="stats" role="list" aria-label="Números da plataforma">
+      {tiles.map(([k, v]) => <div key={k} className="stat" role="listitem"><b>{v}</b><span>{k}</span></div>)}
+    </div>
+  );
+}
+
 export default function Admin() {
   const [list, setList] = useState<C[]>([]);
-  const [counts, setCounts] = useState<Record<string, { routes: number; students: number }>>({});
+  const [stats, setStats] = useState<Record<string, Stat>>({});
   const [f, setF] = useState(empty);
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState('');
@@ -78,14 +96,8 @@ export default function Admin() {
   async function load() {
     const { data } = await supabase.from('companies').select('*').order('created_at', { ascending: false });
     setList((data ?? []) as C[]);
-    const [r, s] = await Promise.all([
-      supabase.from('routes').select('company_id'),
-      supabase.from('students').select('company_id')
-    ]);
-    const c: Record<string, { routes: number; students: number }> = {};
-    (r.data ?? []).forEach((x) => { (c[x.company_id] ??= { routes: 0, students: 0 }).routes++; });
-    (s.data ?? []).forEach((x) => { (c[x.company_id] ??= { routes: 0, students: 0 }).students++; });
-    setCounts(c);
+    const { data: st } = await supabase.rpc('platform_stats');
+    setStats(Object.fromEntries(((st ?? []) as Stat[]).map((x) => [x.company_id, x])));
   }
   useEffect(() => { load(); }, []);
 
@@ -129,6 +141,7 @@ export default function Admin() {
           <button className="btn" disabled={busy}>{busy ? 'Criando…' : 'Criar empresa e login'}</button>
         </form>
       )}
+      <Totals companies={list} stats={Object.values(stats)} />
       <LiveFleet companies={list} />
       {list.length === 0 && <div className="card muted">Nenhuma empresa cadastrada.</div>}
       {list.map((c) => (
@@ -137,7 +150,7 @@ export default function Admin() {
           <div style={{ flex: 1, minWidth: 0 }}>
             <b>{c.name}</b>
             <div className="muted small">{c.owner_name ?? ''} · {c.owner_email ?? ''} {c.phone ? `· ${c.phone}` : ''}</div>
-            <div className="muted small">{counts[c.id]?.routes ?? 0} rotas · {counts[c.id]?.students ?? 0} alunos</div>
+            <div className="muted small">{stats[c.id]?.vans ?? 0} vans · {stats[c.id]?.drivers ?? 0} motoristas · {stats[c.id]?.students ?? 0} alunos · {stats[c.id]?.schools ?? 0} escolas{stats[c.id]?.active_trips ? ` · ${stats[c.id].active_trips} em rota agora` : ''}</div>
           </div>
           <button className="btn ghost sm" onClick={() => toggle(c)}>{c.active ? 'Desativar' : 'Ativar'}</button>
         </div>

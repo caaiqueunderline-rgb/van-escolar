@@ -4,7 +4,7 @@ import { supabase } from '../supabase';
 import { TopBar } from '../App';
 import MapView, { type Pin } from '../components/MapView';
 import NavLauncher, { type NavStop } from '../components/NavLauncher';
-import type { Absence, EventType, PlanStop, Route, School, Student, Trip, TripEvent } from '../types';
+import { periodsText, type Absence, type EventType, type Period, type PlanStop, type Route, type School, type Student, type Trip, type TripEvent } from '../types';
 import { buildPlan, stopKey, stopPoint } from '../plan';
 import { isNative, startLocation } from '../geo';
 import { hhmm, km, startOfToday, statusFromEvents, statusLabel, todayISO } from '../lib';
@@ -13,14 +13,22 @@ const PUSH_EVERY_MS = 5000;
 
 export default function Driver({ session }: { session: Session }) {
   const email = (session.user.email ?? '').toLowerCase();
-  const [routes, setRoutes] = useState<Route[] | null>(null);
+  const [routes, setRoutes] = useState<(Route & { periods: Period[] })[] | null>(null);
+  const [me, setMe] = useState<{ name: string } | null>(null);
   const [routeId, setRouteId] = useState<string>(() => localStorage.getItem('driver.route') ?? '');
 
   useEffect(() => {
-    supabase.from('routes').select('*').eq('driver_email', email).order('name').then(({ data }) => {
-      setRoutes(data ?? []);
-      if (data?.length && !data.some((r) => r.id === routeId)) setRouteId(data[0].id);
-    });
+    (async () => {
+      // Vans em que este motorista está escalado (pode ser mais de uma, em turnos diferentes).
+      const { data: ds } = await supabase.from('drivers').select('id, name').eq('email', email).eq('active', true);
+      setMe(ds?.[0] ?? null);
+      const ids = (ds ?? []).map((d) => d.id);
+      const { data } = ids.length ? await supabase.from('route_drivers').select('periods, routes(*)').in('driver_id', ids) : { data: [] as any[] };
+      const list = ((data ?? []) as any[]).filter((x) => x.routes).map((x) => ({ ...x.routes, periods: x.periods }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+      setRoutes(list);
+      if (list.length && !list.some((r) => r.id === routeId)) setRouteId(list[0].id);
+    })();
   }, [email]);
   useEffect(() => { if (routeId) localStorage.setItem('driver.route', routeId); }, [routeId]);
 
@@ -29,20 +37,21 @@ export default function Driver({ session }: { session: Session }) {
   return (
     <div className="app">
       <TopBar />
-      {routes.length === 0 && <div className="card">Nenhuma rota cadastrada para <b>{email}</b>. Peça ao dono da frota para cadastrar o seu e-mail na rota.</div>}
+      {routes.length === 0 && <div className="card">Você ainda não está escalado em nenhuma van (<b>{email}</b>). Peça à empresa para colocar você na escala da van.</div>}
       {routes.length > 1 && (
-        <label>Rota
+        <label>Van
           <select value={routeId} onChange={(e) => setRouteId(e.target.value)}>
-            {routes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            {routes.map((r) => <option key={r.id} value={r.id}>{r.name} · {periodsText(r.periods)}</option>)}
           </select>
         </label>
       )}
-      {route && <RouteRunner key={route.id} route={route} userId={session.user.id} />}
+      {route && routes.length === 1 && <p className="muted small">{route.name} · você dirige: {periodsText(route.periods)}</p>}
+      {route && <RouteRunner key={route.id} route={route} userId={session.user.id} driverName={me?.name ?? null} />}
     </div>
   );
 }
 
-function RouteRunner({ route, userId }: { route: Route; userId: string }) {
+function RouteRunner({ route, userId, driverName }: { route: Route; userId: string; driverName: string | null }) {
   const [students, setStudents] = useState<Student[]>([]);
   const [schools, setSchools] = useState<School[]>([]);
   const [absences, setAbsences] = useState<Absence[]>([]);
@@ -126,7 +135,7 @@ function RouteRunner({ route, userId }: { route: Route; userId: string }) {
 
   async function start(direction: 'ida' | 'volta') {
     setBusy(true);
-    const { data, error } = await supabase.from('trips').insert({ route_id: route.id, driver_id: userId, direction, last_lat: pos?.lat ?? null, last_lng: pos?.lng ?? null, last_at: pos ? new Date().toISOString() : null }).select().single();
+    const { data, error } = await supabase.from('trips').insert({ route_id: route.id, driver_id: userId, driver_name: driverName, direction, last_lat: pos?.lat ?? null, last_lng: pos?.lng ?? null, last_at: pos ? new Date().toISOString() : null }).select().single();
     if (!error && data) {
       setTrip(data); setEvents([]);
       tripRef.current = data;

@@ -1,8 +1,6 @@
 export type Company = { id: string; name: string; owner_id: string };
 export type Route = {
-  id: string; company_id: string; name: string; shift: 'ida' | 'volta'; school_name: string;
-  school_lat: number | null; school_lng: number | null; driver_name: string | null;
-  driver_email: string | null; van_plate: string | null;
+  id: string; company_id: string; name: string; van_plate: string | null;
   start_address: string | null; start_lat: number | null; start_lng: number | null;
   plan_ida: PlanStop[] | null; plan_volta: PlanStop[] | null;
 };
@@ -14,7 +12,7 @@ export type Student = {
 };
 export type Guardian = { id: string; student_id: string; email: string; name: string | null; phone: string | null };
 export type Trip = {
-  id: string; route_id: string; driver_id: string; status: 'active' | 'finished'; started_at: string;
+  id: string; route_id: string; driver_id: string; driver_name: string | null; status: 'active' | 'finished'; started_at: string;
   direction: 'ida' | 'volta'; ended_at: string | null; last_lat: number | null; last_lng: number | null; last_at: string | null;
 };
 export type EventType = 'started' | 'boarded' | 'absent' | 'dropped' | 'finished';
@@ -23,3 +21,8 @@ export type TripEvent = {
   lat: number | null; lng: number | null;
 };
 export type Absence = { id: string; student_id: string; date: string };
+export type Period = 'manha' | 'tarde' | 'noite';
+export const PERIODS: { id: Period; label: string }[] = [{ id: 'manha', label: 'Manhã' }, { id: 'tarde', label: 'Tarde' }, { id: 'noite', label: 'Noite' }];
+export const periodsText = (p: Period[]) => p.length === 3 ? 'todos os turnos' : PERIODS.filter((x) => p.includes(x.id)).map((x) => x.label.toLowerCase()).join(' e ');
+export type Driver = { id: string; company_id: string; name: string; email: string; phone: string | null; active: boolean };
+export type RouteDriver = { route_id: string; driver_id: string; periods: Period[] };

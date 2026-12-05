@@ -3,18 +3,20 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 import { TopBar } from '../App';
 import MapView, { type Pin } from '../components/MapView';
-import type { Company, Guardian, PlanStop, Route, School, Student, Trip } from '../types';
+import { PERIODS, periodsText, type Company, type Driver, type Guardian, type Period, type PlanStop, type Route, type RouteDriver, type School, type Student, type Trip } from '../types';
 import { buildPlan, feasible, optimize, planStats, predecessors, routeLine, stopKey, stopPoint, type Dir } from '../plan';
 import { geocode, hhmm, startOfToday } from '../lib';
 import { adminUsers } from '../api';
 
 export default function Owner({ session }: { session: Session }) {
   const [company, setCompany] = useState<Company | null | undefined>(undefined);
-  const [tab, setTab] = useState<'live' | 'routes' | 'schools' | 'students'>('live');
+  const [tab, setTab] = useState<'live' | 'routes' | 'drivers' | 'schools' | 'students'>('live');
   const [schools, setSchools] = useState<School[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [guardians, setGuardians] = useState<Guardian[]>([]);
+  const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [crew, setCrew] = useState<RouteDriver[]>([]);
 
   useEffect(() => {
     supabase.from('companies').select('*').eq('owner_id', session.user.id).order('created_at').limit(1)
@@ -23,12 +25,16 @@ export default function Owner({ session }: { session: Session }) {
 
   const reload = useCallback(async () => {
     if (!company) return;
-    const [r, s, sc] = await Promise.all([
+    const [r, s, sc, d] = await Promise.all([
       supabase.from('routes').select('*').eq('company_id', company.id).order('name'),
       supabase.from('students').select('*').eq('company_id', company.id).order('stop_order'),
-      supabase.from('schools').select('*').eq('company_id', company.id).order('name')
+      supabase.from('schools').select('*').eq('company_id', company.id).order('name'),
+      supabase.from('drivers').select('*').eq('company_id', company.id).order('name')
     ]);
-    setRoutes(r.data ?? []); setStudents(s.data ?? []); setSchools(sc.data ?? []);
+    setRoutes(r.data ?? []); setStudents(s.data ?? []); setSchools(sc.data ?? []); setDrivers(d.data ?? []);
+    const rids = (r.data ?? []).map((x) => x.id);
+    const rd = rids.length ? await supabase.from('route_drivers').select('*').in('route_id', rids) : { data: [] };
+    setCrew((rd.data ?? []) as RouteDriver[]);
     const ids = (s.data ?? []).map((x) => x.id);
     if (ids.length) {
       const g = await supabase.from('student_guardians').select('*').in('student_id', ids);
@@ -47,19 +53,21 @@ export default function Owner({ session }: { session: Session }) {
       <TopBar title={company.name} />
       <nav className="tabs" aria-label="Seções">
         <button className={`tab${tab === 'live' ? ' on' : ''}`} onClick={() => setTab('live')}>Ao vivo</button>
-        <button className={`tab${tab === 'routes' ? ' on' : ''}`} onClick={() => setTab('routes')}>Rotas ({routes.length})</button>
+        <button className={`tab${tab === 'routes' ? ' on' : ''}`} onClick={() => setTab('routes')}>Vans ({routes.length})</button>
+        <button className={`tab${tab === 'drivers' ? ' on' : ''}`} onClick={() => setTab('drivers')}>Motoristas ({drivers.filter((d) => d.active).length})</button>
         <button className={`tab${tab === 'schools' ? ' on' : ''}`} onClick={() => setTab('schools')}>Escolas ({schools.length})</button>
         <button className={`tab${tab === 'students' ? ' on' : ''}`} onClick={() => setTab('students')}>Alunos ({students.length})</button>
       </nav>
-      {tab === 'live' && <Live routes={routes} />}
-      {tab === 'routes' && <RoutesTab company={company} routes={routes} students={students} schools={schools} reload={reload} />}
+      {tab === 'live' && <Live routes={routes} drivers={drivers} crew={crew} />}
+      {tab === 'routes' && <RoutesTab company={company} routes={routes} students={students} schools={schools} drivers={drivers} crew={crew} reload={reload} />}
+      {tab === 'drivers' && <DriversTab company={company} routes={routes} drivers={drivers} crew={crew} reload={reload} />}
       {tab === 'schools' && <SchoolsTab company={company} schools={schools} students={students} reload={reload} />}
       {tab === 'students' && <StudentsTab company={company} routes={routes} schools={schools} students={students} guardians={guardians} reload={reload} />}
     </div>
   );
 }
 
-function Live({ routes }: { routes: Route[] }) {
+function Live({ routes, drivers, crew }: { routes: Route[]; drivers: Driver[]; crew: RouteDriver[] }) {
   const [trips, setTrips] = useState<Trip[]>([]);
   const load = useCallback(async () => {
     if (!routes.length) return;
@@ -83,7 +91,7 @@ function Live({ routes }: { routes: Route[] }) {
     <div className="stack">
       <h2>Hoje</h2>
       {vanPins.length > 0 ? <MapView pins={vanPins} tall /> : <div className="card muted">Nenhuma van em rota agora.</div>}
-      {routes.length === 0 && <div className="notice">Comece cadastrando uma rota na aba <b>Rotas</b>.</div>}
+      {routes.length === 0 && <div className="notice">Comece cadastrando uma van na aba <b>Vans</b>.</div>}
       {routes.map((r) => {
         const t = trips.find((x) => x.route_id === r.id);
         return (
@@ -91,7 +99,7 @@ function Live({ routes }: { routes: Route[] }) {
             <div className="dot" style={{ background: t?.status === 'active' ? '#1E7F46' : '#CFC8B8' }} />
             <div style={{ flex: 1 }}>
               <b>{r.name}</b>
-              <div className="muted small">{r.driver_name ?? 'Sem motorista'} · {r.van_plate ?? 'sem placa'}</div>
+              <div className="muted small">{t?.status === 'active' && t.driver_name ? `Dirigindo: ${t.driver_name}` : crewText(r.id, drivers, crew)} · {r.van_plate ?? 'sem placa'}</div>
             </div>
             <span className="small muted">{!t ? 'Não iniciada' : t.status === 'active' ? `Em rota desde ${hhmm(t.started_at)}` : `Encerrada ${t.ended_at ? hhmm(t.ended_at) : ''}`}</span>
           </div>
@@ -129,69 +137,101 @@ function AddressPicker({ value, onChange }: { value: { address: string; lat: num
   );
 }
 
-const emptyRoute = { name: '', address: '', lat: null as number | null, lng: null as number | null, driver_name: '', driver_email: '', driver_password: '', van_plate: '' };
+function crewText(routeId: string, drivers: Driver[], crew: RouteDriver[]) {
+  const list = crew.filter((c) => c.route_id === routeId).map((c) => {
+    const d = drivers.find((x) => x.id === c.driver_id);
+    return d ? `${d.name.split(' ')[0]} (${periodsText(c.periods)})` : null;
+  }).filter(Boolean);
+  return list.length ? list.join(', ') : 'sem motorista na escala';
+}
 
-function RoutesTab({ company, routes, students, schools, reload }: { company: Company; routes: Route[]; students: Student[]; schools: School[]; reload: () => void }) {
+const emptyRoute = { name: '', address: '', lat: null as number | null, lng: null as number | null, van_plate: '' };
+
+function CrewEditor({ drivers, value, onChange }: { drivers: Driver[]; value: Record<string, Period[]>; onChange: (v: Record<string, Period[]>) => void }) {
+  const active = drivers.filter((d) => d.active || value[d.id]);
+  if (!active.length) return <p className="muted small">Cadastre os motoristas na aba <b>Motoristas</b> para montar a escala.</p>;
+  function toggle(id: string, p: Period) {
+    const cur = value[id] ?? [];
+    const next = cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p];
+    const v = { ...value };
+    if (next.length) v[id] = next; else delete v[id];
+    onChange(v);
+  }
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      {active.map((d) => (
+        <div key={d.id} className="list-item wrap">
+          <div style={{ flex: '1 1 180px' }}><b>{d.name}</b><div className="muted small">{d.email}</div></div>
+          <div className="row wrap" style={{ gap: 6 }}>
+            {PERIODS.map((p) => {
+              const on = (value[d.id] ?? []).includes(p.id);
+              return <button key={p.id} type="button" className={`btn sm ${on ? '' : 'ghost'}`} aria-pressed={on} onClick={() => toggle(d.id, p.id)}>{p.label}</button>;
+            })}
+          </div>
+        </div>
+      ))}
+      <p className="muted small">Marque em quais turnos cada motorista dirige esta van. Uma van pode ter um motorista de manhã e outro à tarde ou à noite.</p>
+    </div>
+  );
+}
+
+function RoutesTab({ company, routes, students, schools, drivers, crew, reload }: { company: Company; routes: Route[]; students: Student[]; schools: School[]; drivers: Driver[]; crew: RouteDriver[]; reload: () => void }) {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [planning, setPlanning] = useState<Route | null>(null);
   const [f, setF] = useState(emptyRoute);
+  const [team, setTeam] = useState<Record<string, Period[]>>({});
   const [err, setErr] = useState('');
   function open(r?: Route) {
     setErr('');
-    if (!r) { setF(emptyRoute); setEditing('new'); return; }
-    setF({ name: r.name, address: r.start_address ?? '', lat: r.start_lat, lng: r.start_lng, driver_name: r.driver_name ?? '', driver_email: r.driver_email ?? '', driver_password: '', van_plate: r.van_plate ?? '' });
+    if (!r) { setF(emptyRoute); setTeam({}); setEditing('new'); return; }
+    setF({ name: r.name, address: r.start_address ?? '', lat: r.start_lat, lng: r.start_lng, van_plate: r.van_plate ?? '' });
+    setTeam(Object.fromEntries(crew.filter((c) => c.route_id === r.id).map((c) => [c.driver_id, c.periods])));
     setEditing(r.id);
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
     const row = { company_id: company.id, name: f.name.trim(), start_address: f.address.trim() || null, start_lat: f.lat, start_lng: f.lng,
-      driver_name: f.driver_name.trim() || null, driver_email: f.driver_email.trim().toLowerCase() || null, van_plate: f.van_plate.trim().toUpperCase() || null };
-    const { error } = editing === 'new' ? await supabase.from('routes').insert(row) : await supabase.from('routes').update(row).eq('id', editing!);
-    if (error) { setErr('Não foi possível salvar.'); return; }
-    if (row.driver_email && f.driver_password) {
-      const r = await adminUsers({ action: 'create_user', company_id: company.id, email: row.driver_email, password: f.driver_password, name: row.driver_name });
-      if (r.error) { setErr(`Rota salva, mas o login do motorista falhou: ${r.error}`); reload(); return; }
-      if (r.user_created === false) alert(`${row.driver_email} já tinha login. A senha dele não foi alterada.`);
+      van_plate: f.van_plate.trim().toUpperCase() || null };
+    const res = editing === 'new' ? await supabase.from('routes').insert(row).select('id').single() : await supabase.from('routes').update(row).eq('id', editing!).select('id').single();
+    if (res.error || !res.data) { setErr('Não foi possível salvar.'); return; }
+    const rid = res.data.id;
+    await supabase.from('route_drivers').delete().eq('route_id', rid);
+    const rows = Object.entries(team).map(([driver_id, periods]) => ({ route_id: rid, driver_id, periods }));
+    if (rows.length) {
+      const { error } = await supabase.from('route_drivers').insert(rows);
+      if (error) { setErr('Van salva, mas a escala de motoristas falhou.'); reload(); return; }
     }
     setEditing(null); reload();
   }
-  async function resetDriver() {
-    const email = f.driver_email.trim().toLowerCase();
-    if (!confirm(`Resetar a senha de ${email} para 123456? No próximo login, ele terá que criar uma senha nova.`)) return;
-    const r = await adminUsers({ action: 'reset_password', company_id: company.id, email });
-    alert(r.error ?? `Senha de ${email} resetada para 123456.`);
-  }
   async function remove() {
-    if (!confirm('Apagar esta rota? Os alunos ficam sem rota.')) return;
+    if (!confirm('Apagar esta van? Os alunos ficam sem van.')) return;
     await supabase.from('routes').delete().eq('id', editing!); setEditing(null); reload();
   }
   if (planning) return <Planner route={planning} students={students} schools={schools} onClose={() => { setPlanning(null); reload(); }} />;
   if (editing) return (
     <form className="card" onSubmit={save}>
-      <h2>{editing === 'new' ? 'Nova rota' : 'Editar rota'}</h2>
-      <p className="muted small">Uma rota é uma van com seus alunos. Ela vale para a ida e para a volta, e pode passar por várias escolas.</p>
+      <h2>{editing === 'new' ? 'Nova van' : 'Editar van'}</h2>
+      <p className="muted small">Cada van tem seus alunos e vale para a ida e para a volta. Ela pode passar por várias escolas.</p>
       <div className="grid2 resp">
-        <label>Nome da rota<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Ex.: Manhã – Vila Mariana" /></label>
-        <label>Placa da van<input value={f.van_plate} onChange={(e) => setF({ ...f, van_plate: e.target.value })} placeholder="ABC1D23" /></label>
-        <label>Nome do motorista<input value={f.driver_name} onChange={(e) => setF({ ...f, driver_name: e.target.value })} /></label>
-        <label>E-mail do motorista<input type="email" value={f.driver_email} onChange={(e) => setF({ ...f, driver_email: e.target.value })} placeholder="Ele entra no app com este e-mail" /></label>
-        <label>Senha do motorista<input value={f.driver_password} minLength={6} onChange={(e) => setF({ ...f, driver_password: e.target.value })} placeholder="Só para criar o login (mín. 6)" /></label>
+        <label>Nome da van<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Ex.: Van 1 – Vila Mariana" /></label>
+        <label>Placa<input value={f.van_plate} onChange={(e) => setF({ ...f, van_plate: e.target.value })} placeholder="ABC1D23" /></label>
       </div>
+      <h3>Motoristas e turnos</h3>
+      <CrewEditor drivers={drivers} value={team} onChange={setTeam} />
       <h3>Ponto de partida (garagem)</h3>
       <AddressPicker value={{ address: f.address, lat: f.lat, lng: f.lng }} onChange={(v) => setF({ ...f, ...v })} />
       {err && <p className="error">{err}</p>}
       <div className="row wrap">
         <button className="btn">Salvar</button>
         <button type="button" className="btn ghost" onClick={() => setEditing(null)}>Cancelar</button>
-        {editing !== 'new' && f.driver_email && <button type="button" className="btn ghost" onClick={resetDriver}>Resetar senha do motorista</button>}
         {editing !== 'new' && <button type="button" className="btn danger" onClick={remove}>Apagar</button>}
       </div>
     </form>
   );
   return (
     <div className="stack">
-      <div className="row between"><h2>Rotas</h2><button className="btn sm" onClick={() => open()}>+ Nova rota</button></div>
-      {routes.length === 0 && <div className="card muted">Nenhuma rota ainda.</div>}
+      <div className="row between"><h2>Vans</h2><button className="btn sm" onClick={() => open()}>+ Nova van</button></div>
+      {routes.length === 0 && <div className="card muted">Nenhuma van ainda.</div>}
       {routes.map((r) => {
         const st = students.filter((s) => s.route_id === r.id);
         const sc = [...new Set(st.map((s) => s.school_id).filter(Boolean))].length;
@@ -199,12 +239,89 @@ function RoutesTab({ company, routes, students, schools, reload }: { company: Co
           <div key={r.id} className="list-item wrap">
             <div style={{ flex: '1 1 220px' }}>
               <b>{r.name}</b>
-              <div className="muted small">{st.length} alunos · {sc} escola{sc === 1 ? '' : 's'} · {r.driver_name ?? 'sem motorista'} {r.driver_email ? `(${r.driver_email})` : ''}</div>
+              <div className="muted small">{st.length} alunos · {sc} escola{sc === 1 ? '' : 's'}{r.van_plate ? ` · ${r.van_plate}` : ''}</div>
+              <div className="muted small">Motoristas: {crewText(r.id, drivers, crew)}</div>
               <div className="muted small">{r.plan_ida || r.plan_volta ? 'Paradas planejadas' : 'Paradas ainda não planejadas'}</div>
             </div>
             <div className="row">
               <button className="btn sm" onClick={() => setPlanning(r)}>Planejar paradas</button>
               <button className="btn ghost sm" onClick={() => open(r)}>Editar</button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const emptyDriver = { name: '', email: '', phone: '', password: '' };
+
+function DriversTab({ company, routes, drivers, crew, reload }: { company: Company; routes: Route[]; drivers: Driver[]; crew: RouteDriver[]; reload: () => void }) {
+  const [editing, setEditing] = useState<Driver | 'new' | null>(null);
+  const [f, setF] = useState(emptyDriver);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  function open(d?: Driver) {
+    setErr('');
+    setF(d ? { name: d.name, email: d.email, phone: d.phone ?? '', password: '' } : emptyDriver);
+    setEditing(d ?? 'new');
+  }
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setErr(''); setBusy(true);
+    const row = { company_id: company.id, name: f.name.trim(), email: f.email.trim().toLowerCase(), phone: f.phone.trim() || null };
+    const { error } = editing === 'new' ? await supabase.from('drivers').insert(row) : await supabase.from('drivers').update(row).eq('id', (editing as Driver).id);
+    if (error) { setBusy(false); setErr(error.code === '23505' ? 'Já existe um motorista com este e-mail.' : 'Não foi possível salvar.'); return; }
+    if (f.password) {
+      const r = await adminUsers({ action: 'create_user', company_id: company.id, email: row.email, password: f.password, name: row.name });
+      if (r.error) { setBusy(false); setErr(`Motorista salvo, mas o login falhou: ${r.error}`); reload(); return; }
+      if (r.user_created === false) alert(`${row.email} já tinha login. A senha não foi alterada; use "Resetar senha" se precisar.`);
+    }
+    setBusy(false); setEditing(null); reload();
+  }
+  async function resetPwd(d: Driver) {
+    if (!confirm(`Resetar a senha de ${d.email} para 123456? No próximo login, o motorista terá que criar uma senha nova.`)) return;
+    const r = await adminUsers({ action: 'reset_password', company_id: company.id, email: d.email });
+    alert(r.error ?? `Senha de ${d.email} resetada para 123456.`);
+  }
+  async function toggle(d: Driver) {
+    if (d.active && !confirm(`Desativar ${d.name}? Ele não consegue mais iniciar rotas, mas o histórico fica guardado.`)) return;
+    await supabase.from('drivers').update({ active: !d.active }).eq('id', d.id); reload();
+  }
+  if (editing) return (
+    <form className="card" onSubmit={save}>
+      <h2>{editing === 'new' ? 'Novo motorista' : 'Editar motorista'}</h2>
+      <div className="grid2 resp">
+        <label>Nome<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+        <label>Telefone<input type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></label>
+        <label>E-mail de login<input type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+        <label>{editing === 'new' ? 'Senha inicial' : 'Senha (só se ainda não tem login)'}<input value={f.password} minLength={6} required={editing === 'new'} onChange={(e) => setF({ ...f, password: e.target.value })} placeholder="mínimo 6 caracteres" /></label>
+      </div>
+      <p className="muted small">Depois de salvar, coloque o motorista na escala de uma ou mais vans (aba <b>Vans</b> → Editar).</p>
+      {err && <p className="error">{err}</p>}
+      <div className="row wrap">
+        <button className="btn" disabled={busy}>{busy ? 'Salvando…' : 'Salvar'}</button>
+        <button type="button" className="btn ghost" onClick={() => setEditing(null)}>Cancelar</button>
+      </div>
+    </form>
+  );
+  return (
+    <div className="stack">
+      <div className="row between"><h2>Motoristas</h2><button className="btn sm" onClick={() => open()}>+ Novo motorista</button></div>
+      {drivers.length === 0 && <div className="card muted">Nenhum motorista ainda.</div>}
+      {drivers.map((d) => {
+        const mine = crew.filter((c) => c.driver_id === d.id);
+        return (
+          <div key={d.id} className="list-item wrap">
+            <div className="dot" style={{ background: d.active ? '#1E7F46' : '#B8B2A6' }} />
+            <div style={{ flex: '1 1 220px' }}>
+              <b>{d.name}</b>{!d.active && <span className="muted small"> · desativado</span>}
+              <div className="muted small">Login: {d.email}{d.phone ? ` · ${d.phone}` : ''}</div>
+              <div className="muted small">{mine.length ? mine.map((c) => `${routes.find((r) => r.id === c.route_id)?.name ?? 'Van'} (${periodsText(c.periods)})`).join(', ') : 'Fora da escala'}</div>
+            </div>
+            <div className="row wrap">
+              <button className="btn ghost sm" onClick={() => open(d)}>Editar</button>
+              <button className="btn ghost sm" onClick={() => resetPwd(d)}>Resetar senha</button>
+              <button className="btn ghost sm" onClick={() => toggle(d)}>{d.active ? 'Desativar' : 'Ativar'}</button>
             </div>
           </div>
         );

@@ -190,7 +190,7 @@ function StudentCard({ student, route, userId }: { student: Student; route?: Rou
       {(pins.length > 0 || van) && <MapView pins={pins} van={van} />}
       {route && (
         <p className="muted small">
-          Van {route.van_plate ?? ''} · {route.driver_name ?? 'Motorista'}
+          {route.name}{route.van_plate ? ` · placa ${route.van_plate}` : ''}{trip?.driver_name ? ` · motorista ${trip.driver_name}` : ''}
           {active && (fresh ? ' · ao vivo' : trip?.last_at ? ` · última posição ${hhmm(trip.last_at)}` : ' · aguardando GPS')}
         </p>
       )}

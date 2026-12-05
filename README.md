@@ -52,6 +52,14 @@ Em **Settings → Pages → Build and deployment**, escolha **GitHub Actions**. 
 ## Cenário de apresentação
 
 - 2 empresas (Transporte Escolar Sol e Van Amiga Transportes), cada uma com 3 escolas, 4 vans e 5 alunos por van, já com a ordem das paradas calculada.
+- Cada empresa tem 4 motoristas fixos e mais 1 para mostrar o revezamento: na Van 2, um motorista faz a manhã e outro faz a tarde e a noite.
 - Todos os logins de teste usam a senha `123456`.
 - No painel do admin, o botão **Iniciar simulação de apresentação** coloca as 8 vans andando ao mesmo tempo no mapa (cerca de 10 min de ida). Os pais recebem embarque, falta e chegada na escola em tempo real.
 - O simulador pula qualquer van que já tenha uma viagem real em andamento.
+
+## Motoristas e turnos
+
+- A empresa cadastra os motoristas na aba **Motoristas** (nome, e-mail de login, telefone, senha inicial, resetar senha, ativar/desativar).
+- Na aba **Vans** → Editar, monta a escala: cada motorista marca Manhã, Tarde e/ou Noite. Uma van pode ter vários motoristas e um motorista pode estar em várias vans.
+- O motorista vê só as vans em que está escalado. Os pais veem o nome de quem está dirigindo a viagem do momento.
+- O admin geral vê os totais da plataforma (empresas, vans, motoristas, alunos, responsáveis, vans em rota) e os números de cada empresa.
