@@ -103,3 +103,4 @@ textarea { width: 100%; font: inherit; padding: 10px 12px; border-radius: 12px; 
 .num.det { background: var(--danger); color: #fff; }
 .num.pas { background: var(--amber); color: var(--ink); }
 .num.pro { background: var(--success); color: #fff; }
+.card.late { border-color: var(--danger); }

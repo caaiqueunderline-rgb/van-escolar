@@ -129,3 +129,28 @@ No painel do admin há o bloco **Faturamento das assinaturas**:
 - **Procurar van:** cada van mostra o selo de NPS, há a ordenação "Melhor avaliação" e a avaliação também entra no comparativo entre empresas.
 - Só assinantes avaliam, e só a van do próprio filho (regra validada no banco).
 - Na demonstração há avaliações dos últimos 3 meses (Sol +55, Van Amiga 0). O mae.pedro@teste.com está sem avaliação neste mês, para testar.
+
+## Mensalidades por Pix (Asaas, com split)
+
+**Como funciona**
+- Cada empresa cadastra, uma vez, a **conta de recebimento** (subconta no Asaas) em **Mensalidades**.
+- Todo mês a empresa toca em **Gerar cobranças do mês**. Cada aluno com mensalidade ganha uma cobrança Pix (QR Code e copia e cola) no nome do **responsável financeiro**, que precisa ter CPF cadastrado (o Asaas exige).
+- **Split:** a cobrança nasce na conta da plataforma. O Asaas repassa (100 − taxa)% direto para a subconta da empresa, e a taxa fica com a plataforma. A taxa é configurada pelo admin no painel (padrão 10%) e vale para as próximas cobranças.
+- O pai vê a mensalidade na tela do filho, toca em **Pagar com Pix** e copia o código. Quando o Pix cai, o Asaas avisa por webhook, a cobrança fica como paga e a tela do pai atualiza sozinha.
+- **Inadimplentes:** as cobranças vencidas aparecem em Mensalidades → Inadimplentes. **Cobrar no WhatsApp** abre a conversa com o responsável e uma mensagem pronta com valor, vencimento e Pix copia e cola. Nada é disparado automaticamente.
+- Um job diário marca como vencidas as cobranças que passaram da data.
+
+**Configuração (uma vez, no Supabase → Edge Functions → Secrets)**
+| Segredo | Valor |
+|---|---|
+| `ASAAS_API_KEY` | chave de API da conta principal da plataforma no Asaas (sandbox para testes) |
+| `ASAAS_ENV` | `sandbox` para testes ou `production` para valer |
+| `ASAAS_WEBHOOK_TOKEN` | uma senha qualquer que você inventa |
+
+No Asaas (Integrações → Webhooks), aponte para `https://jgwpcsttkfvjzzbvvkim.supabase.co/functions/v1/payments` com o mesmo token em "Token de autenticação" e os eventos de cobrança (PAYMENT_*).
+
+**Segurança**
+- A chave do Asaas fica só no servidor (edge function `payments`).
+- O webhook sem o token certo é recusado (403).
+- O dono da empresa não consegue trocar a carteira do Asaas nem o próprio status (gatilho no banco).
+- O pai só vê e paga as cobranças do próprio filho.

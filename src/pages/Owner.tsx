@@ -3,17 +3,17 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 import { TopBar } from '../App';
 import MapView, { type Pin } from '../components/MapView';
-import { PERIODS, periodsText, type Company, type Driver, type Guardian, type Period, type Lead, type LeadStatus, type PlanStop, type Route, type RouteDriver, type School, type Student, type Trip } from '../types';
+import { PERIODS, periodsText, type Company, type Driver, type Guardian, type Period, type Invoice, type InvoiceStatus, type Lead, type LeadStatus, type PlanStop, type Route, type RouteDriver, type School, type Student, type Trip } from '../types';
 import { buildPlan, feasible, optimize, planStats, predecessors, routeLine, stopKey, stopPoint, type Dir } from '../plan';
 import { hhmm, km, startOfToday } from '../lib';
-import { adminUsers } from '../api';
+import { adminUsers, payments } from '../api';
 import AddressPicker from '../components/AddressPicker';
 import Dashboard from '../components/Dashboard';
 import { NpsBadge } from '../components/Nps';
 
 export default function Owner({ session }: { session: Session }) {
   const [company, setCompany] = useState<Company | null | undefined>(undefined);
-  const [tab, setTab] = useState<'dash' | 'live' | 'routes' | 'drivers' | 'schools' | 'students' | 'leads'>('dash');
+  const [tab, setTab] = useState<'dash' | 'live' | 'routes' | 'drivers' | 'schools' | 'students' | 'leads' | 'billing'>('dash');
   const [schools, setSchools] = useState<School[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -67,9 +67,11 @@ export default function Owner({ session }: { session: Session }) {
         <button className={`tab${tab === 'drivers' ? ' on' : ''}`} onClick={() => setTab('drivers')}>Motoristas ({drivers.filter((d) => d.active).length})</button>
         <button className={`tab${tab === 'schools' ? ' on' : ''}`} onClick={() => setTab('schools')}>Escolas ({schools.length})</button>
         <button className={`tab${tab === 'students' ? ' on' : ''}`} onClick={() => setTab('students')}>Alunos ({students.length})</button>
+        <button className={`tab${tab === 'billing' ? ' on' : ''}`} onClick={() => setTab('billing')}>Mensalidades</button>
         <button className={`tab${tab === 'leads' ? ' on' : ''}`} onClick={() => setTab('leads')}>Interessados{leads.some((l) => l.status === 'novo') ? ` (${leads.filter((l) => l.status === 'novo').length} novos)` : ''}</button>
       </nav>
       {tab === 'dash' && <Dashboard scope="company" />}
+      {tab === 'billing' && <BillingTab company={company} />}
       {tab === 'leads' && <LeadsTab company={company} routes={routes} schools={schools} leads={leads} reload={reload} />}
       {tab === 'live' && <Live routes={routes} drivers={drivers} crew={crew} />}
       {tab === 'routes' && <RoutesTab company={company} routes={routes} students={students} schools={schools} drivers={drivers} crew={crew} scores={scores} reload={reload} />}
@@ -316,6 +318,183 @@ function DriversTab({ company, routes, drivers, crew, reload }: { company: Compa
   );
 }
 
+const INV_STATUS: Record<InvoiceStatus, { label: string; cls: string }> = {
+  pendente: { label: 'A vencer', cls: 'pending' }, pago: { label: 'Pago', cls: 'ok' }, vencido: { label: 'Em atraso', cls: 'warn' },
+  cancelado: { label: 'Cancelada', cls: 'pending' }, erro: { label: 'Não gerada', cls: 'warn' }
+};
+const monthNow = () => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const dmy = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
+
+function BillingTab({ company }: { company: Company }) {
+  const [co, setCo] = useState<any>(company);
+  const [month, setMonth] = useState(monthNow());
+  const [list, setList] = useState<Invoice[]>([]);
+  const [status, setStatus] = useState<{ configured: boolean; env: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [filter, setFilter] = useState<'todas' | 'atraso'>('todas');
+  const [acc, setAcc] = useState(false);
+  const load = useCallback(async () => {
+    const [c, i] = await Promise.all([
+      supabase.from('companies').select('*').eq('id', company.id).single(),
+      supabase.from('invoices').select('*').eq('company_id', company.id).eq('month', `${month}-01`).order('student_name')
+    ]);
+    if (c.data) setCo(c.data);
+    setList((i.data ?? []) as Invoice[]);
+  }, [company.id, month]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { payments({ action: 'status' }).then((r) => !r.error && setStatus(r)); }, []);
+  // Atrasadas de qualquer mês (inadimplentes).
+  const [overdue, setOverdue] = useState<Invoice[]>([]);
+  useEffect(() => {
+    supabase.from('invoices').select('*').eq('company_id', company.id).eq('status', 'vencido').order('due_date').then(({ data }) => setOverdue((data ?? []) as Invoice[]));
+  }, [company.id, list]);
+
+  async function generate() {
+    setBusy(true); setMsg('');
+    const r = await payments({ action: 'generate', company_id: company.id, month });
+    setBusy(false);
+    setMsg(r.error ?? `${r.created} cobranças geradas${r.skipped ? `, ${r.skipped} já existiam` : ''}${r.errors ? `, ${r.errors} com problema (veja abaixo)` : ''}.`);
+    load();
+  }
+  async function pix(inv: Invoice) {
+    const r = await payments({ action: 'pix', invoice_id: inv.id });
+    if (r.error) { alert(r.error); return null; }
+    return r.payload as string;
+  }
+  async function copyPix(inv: Invoice) {
+    const code = await pix(inv); if (!code) return;
+    try { await navigator.clipboard.writeText(code); alert('Pix copia e cola copiado.'); } catch { prompt('Copie o código Pix:', code); }
+  }
+  async function whatsapp(inv: Invoice) {
+    const code = inv.status === 'erro' ? null : await pix(inv);
+    const first = (inv.guardian_name ?? '').split(' ')[0];
+    const late = inv.status === 'vencido';
+    const text = `Olá${first ? `, ${first}` : ''}! Aqui é da ${co.name}. ` +
+      (late ? `A mensalidade da van de ${inv.student_name} (${brl(Number(inv.amount))}) venceu em ${dmy(inv.due_date)} e ainda não identificamos o pagamento.`
+            : `A mensalidade da van de ${inv.student_name} (${brl(Number(inv.amount))}) vence em ${dmy(inv.due_date)}.`) +
+      (code ? ` Para pagar, use o Pix copia e cola abaixo:\n\n${code}` : '') +
+      `\n\nSe já pagou, por favor desconsidere. Obrigado!`;
+    const d = (inv.guardian_phone ?? '').replace(/\D/g, '');
+    window.open(`https://wa.me/${d ? (d.length <= 11 ? '55' + d : d) : ''}?text=${encodeURIComponent(text)}`, '_blank');
+  }
+  async function cancel(inv: Invoice) {
+    if (!confirm(`Cancelar a cobrança de ${inv.student_name}?`)) return;
+    const r = await payments({ action: 'cancel', invoice_id: inv.id });
+    if (r.error) alert(r.error); load();
+  }
+  async function saveDueDay(v: number) {
+    await supabase.from('companies').update({ due_day: v }).eq('id', company.id); load();
+  }
+
+  const sum = (st: InvoiceStatus[]) => list.filter((i) => st.includes(i.status)).reduce((a, i) => a + Number(i.amount), 0);
+  const active = list.filter((i) => i.status !== 'cancelado');
+  const fee = active[0]?.fee_percent ?? null;
+  const shown = filter === 'atraso' ? overdue : list;
+
+  return (
+    <div className="stack">
+      <div className="row between wrap">
+        <h2>Mensalidades</h2>
+        <div className="row wrap">
+          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mês" style={{ width: 'auto' }} />
+          <button className="btn sm" onClick={generate} disabled={busy || !co.asaas_wallet_id}>{busy ? 'Gerando…' : 'Gerar cobranças do mês'}</button>
+        </div>
+      </div>
+      {status && !status.configured && <div className="notice">Pagamentos por Pix ainda não estão ligados na plataforma (falta a chave do Asaas). Você já pode cadastrar CPF dos responsáveis e mensalidades.</div>}
+      {status?.configured && status.env !== 'produção' && <div className="notice">Ambiente de <b>testes</b> do Asaas: nenhum dinheiro de verdade é cobrado.</div>}
+      {!co.asaas_wallet_id ? (
+        acc ? <SubaccountForm company={co} onDone={() => { setAcc(false); load(); }} onCancel={() => setAcc(false)} /> : (
+          <div className="card amber">
+            <b>Cadastre a conta de recebimento</b>
+            <p className="small" style={{ margin: 0 }}>Os pais pagam por Pix e o dinheiro cai direto na conta da sua empresa no Asaas, já descontada a taxa da plataforma. O cadastro é feito uma vez.</p>
+            <button className="btn dark" onClick={() => setAcc(true)} disabled={!status?.configured}>Cadastrar conta de recebimento</button>
+          </div>
+        )
+      ) : (
+        <p className="muted small">Conta de recebimento: {co.asaas_status ?? 'ativa'}{co.cpf_cnpj ? ` · documento final ${co.cpf_cnpj.slice(-4)}` : ''} ·
+          vencimento todo dia <select value={co.due_day ?? 10} onChange={(e) => saveDueDay(Number(e.target.value))} style={{ width: 'auto', display: 'inline-block', minHeight: 32, padding: '2px 8px' }}>
+            {Array.from({ length: 28 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}</select>
+        </p>
+      )}
+      {msg && <div className="notice">{msg}</div>}
+      <div className="stats" role="list">
+        <div className="stat" role="listitem"><b>{brl(sum(['pendente', 'pago', 'vencido']))}</b><span>Total do mês</span><small>{active.length} cobranças</small></div>
+        <div className="stat ok" role="listitem"><b>{brl(sum(['pago']))}</b><span>Recebido</span><small>{list.filter((i) => i.status === 'pago').length} pagas</small></div>
+        <div className="stat" role="listitem"><b>{brl(sum(['pendente']))}</b><span>A vencer</span></div>
+        <div className={`stat${overdue.length ? ' alert' : ''}`} role="listitem"><b>{overdue.length}</b><span>Inadimplentes</span><small>{brl(overdue.reduce((a, i) => a + Number(i.amount), 0))} em atraso (todos os meses)</small></div>
+        {fee != null && <div className="stat" role="listitem"><b>{brl(sum(['pago']) * (1 - Number(fee) / 100))}</b><span>Líquido para a empresa</span><small>taxa da plataforma {String(fee).replace('.', ',')}%</small></div>}
+      </div>
+      <div className="seg" role="radiogroup" aria-label="Mostrar">
+        <button type="button" role="radio" aria-checked={filter === 'todas'} className={filter === 'todas' ? 'on' : ''} onClick={() => setFilter('todas')}>Cobranças do mês</button>
+        <button type="button" role="radio" aria-checked={filter === 'atraso'} className={filter === 'atraso' ? 'on' : ''} onClick={() => setFilter('atraso')}>Inadimplentes ({overdue.length})</button>
+      </div>
+      {shown.length === 0 && <div className="card muted">{filter === 'atraso' ? 'Nenhuma mensalidade em atraso.' : 'Nenhuma cobrança neste mês. Toque em "Gerar cobranças do mês".'}</div>}
+      {shown.map((i) => (
+        <div key={i.id} className="list-item wrap">
+          <div style={{ flex: '1 1 220px' }}>
+            <b>{i.student_name}</b>
+            <div className="muted small">{i.guardian_name ?? 'Responsável'}{i.guardian_phone ? ` · ${i.guardian_phone}` : ''}</div>
+            <div className="muted small">{brl(Number(i.amount))} · vence {dmy(i.due_date)}{i.paid_at ? ` · pago em ${dmy(i.paid_at)}` : ''}{filter === 'atraso' ? ` · ${new Date(i.month + 'T12:00').toLocaleDateString('pt-BR', { month: 'long' })}` : ''}</div>
+            {i.status === 'erro' && <div className="error small">{i.error}{i.error?.includes('CPF') ? ' — cadastre o CPF em Alunos e gere de novo.' : ''}</div>}
+          </div>
+          <span className={`pill ${INV_STATUS[i.status].cls}`}>{INV_STATUS[i.status].label}</span>
+          {(i.status === 'pendente' || i.status === 'vencido') && (
+            <div className="row wrap">
+              <button className="btn sm" onClick={() => whatsapp(i)}>{i.status === 'vencido' ? 'Cobrar no WhatsApp' : 'Enviar no WhatsApp'}</button>
+              <button className="btn ghost sm" onClick={() => copyPix(i)}>Copiar Pix</button>
+              <button className="btn ghost sm" onClick={() => cancel(i)}>Cancelar</button>
+            </div>
+          )}
+        </div>
+      ))}
+      <p className="muted small">O botão do WhatsApp abre a conversa com o responsável e uma mensagem pronta com o valor, o vencimento e o Pix copia e cola. Nada é enviado sozinho: você confere e toca em enviar.</p>
+    </div>
+  );
+}
+
+function SubaccountForm({ company, onDone, onCancel }: { company: any; onDone: () => void; onCancel: () => void }) {
+  const [f, setF] = useState({ name: company.name ?? '', email: company.owner_email ?? '', cpfCnpj: '', birthDate: '', companyType: 'LIMITED', mobilePhone: company.phone ?? '',
+    postalCode: '', address: '', addressNumber: '', complement: '', province: '', incomeValue: '' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const isCpf = f.cpfCnpj.replace(/\D/g, '').length <= 11;
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setErr('');
+    const r = await payments({ action: 'create_subaccount', company_id: company.id, ...f, incomeValue: parseMoney(f.incomeValue) });
+    setBusy(false);
+    if (r.error) { setErr(r.error); return; }
+    onDone();
+  }
+  return (
+    <form className="card" onSubmit={submit}>
+      <h3>Conta de recebimento (Asaas)</h3>
+      <p className="muted small">Estes dados abrem uma conta da sua empresa no Asaas, onde caem os pagamentos. O Asaas pode pedir documentos por e-mail para liberar os saques.</p>
+      <div className="grid2 resp">
+        <label>Razão social ou nome<input required value={f.name} onChange={set('name')} /></label>
+        <label>CNPJ ou CPF<input required inputMode="numeric" value={f.cpfCnpj} onChange={set('cpfCnpj')} /></label>
+        {isCpf
+          ? <label>Data de nascimento<input type="date" required value={f.birthDate} onChange={set('birthDate')} /></label>
+          : <label>Tipo de empresa<select value={f.companyType} onChange={set('companyType')}><option value="MEI">MEI</option><option value="LIMITED">Limitada</option><option value="INDIVIDUAL">Individual</option><option value="ASSOCIATION">Associação</option></select></label>}
+        <label>E-mail<input type="email" required value={f.email} onChange={set('email')} /></label>
+        <label>Celular<input type="tel" required value={f.mobilePhone} onChange={set('mobilePhone')} /></label>
+        <label>Faturamento mensal aproximado (R$)<input inputMode="decimal" required value={f.incomeValue} onChange={set('incomeValue')} /></label>
+        <label>CEP<input inputMode="numeric" required value={f.postalCode} onChange={set('postalCode')} /></label>
+        <label>Endereço<input required value={f.address} onChange={set('address')} /></label>
+        <label>Número<input required value={f.addressNumber} onChange={set('addressNumber')} /></label>
+        <label>Complemento<input value={f.complement} onChange={set('complement')} /></label>
+        <label>Bairro<input required value={f.province} onChange={set('province')} /></label>
+      </div>
+      {err && <p className="error">{err}</p>}
+      <div className="row wrap">
+        <button className="btn" disabled={busy}>{busy ? 'Enviando…' : 'Criar conta de recebimento'}</button>
+        <button type="button" className="btn ghost" onClick={onCancel}>Cancelar</button>
+      </div>
+    </form>
+  );
+}
+
 const LEAD_STATUS: Record<LeadStatus, string> = { novo: 'Novo', contatado: 'Contatado', matriculado: 'Matriculado', descartado: 'Descartado' };
 const waLink = (phone: string) => { const d = phone.replace(/\D/g, ''); return `https://wa.me/${d.length <= 11 ? '55' + d : d}`; };
 
@@ -555,8 +734,9 @@ function SchoolsTab({ company, schools, students, reload }: { company: Company; 
   );
 }
 
-type GForm = { id?: string; name: string; email: string; phone: string; subscriber: boolean; hadLogin?: boolean; password?: string };
-const emptyG: GForm = { name: '', email: '', phone: '', subscriber: true };
+type GForm = { id?: string; name: string; email: string; phone: string; subscriber: boolean; hadLogin?: boolean; password?: string; cpf: string; payer: boolean };
+const emptyG: GForm = { name: '', email: '', phone: '', subscriber: true, cpf: '', payer: true };
+const fmtCpf = (d: string) => d.replace(/\D/g, '').slice(0, 11).replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2');
 const emptyStudent = { name: '', grade: '', route_id: '', school_id: '', stop_order: 1, address: '', lat: null as number | null, lng: null as number | null, fee: '' };
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const parseMoney = (t: string) => { const v = Number(t.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return t.trim() && Number.isFinite(v) ? v : null; };
@@ -572,7 +752,7 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
     setErr('');
     if (!s) { setF({ ...emptyStudent, route_id: filter || routes[0]?.id || '' }); setGs([{ ...emptyG }]); setEditing('new'); return; }
     setF({ name: s.name, grade: s.grade ?? '', route_id: s.route_id ?? '', school_id: s.school_id ?? '', stop_order: s.stop_order, address: s.address ?? '', lat: s.lat, lng: s.lng, fee: s.monthly_fee != null ? String(s.monthly_fee).replace('.', ',') : '' });
-    const mine = guardians.filter((g) => g.student_id === s.id).map((g) => ({ id: g.id, name: g.name ?? '', email: g.email ?? '', phone: g.phone ?? '', subscriber: g.subscriber, hadLogin: g.subscriber && !!g.email }));
+    const mine = guardians.filter((g) => g.student_id === s.id).map((g) => ({ id: g.id, name: g.name ?? '', email: g.email ?? '', phone: g.phone ?? '', subscriber: g.subscriber, hadLogin: g.subscriber && !!g.email, cpf: g.cpf ? fmtCpf(g.cpf) : '', payer: g.payer }));
     setGs(mine.length ? mine : [{ ...emptyG }]);
     setEditing(s.id);
   }
@@ -580,6 +760,8 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
     e.preventDefault(); setErr('');
     const bad = gs.find((g) => g.subscriber && !g.email.trim());
     if (bad) { setErr(`Assinante precisa de e-mail de login${bad.name ? ` (${bad.name})` : ''}. Ou marque como não assinante.`); return; }
+    const badCpf = gs.find((g) => g.cpf.trim() && g.cpf.replace(/\D/g, '').length !== 11);
+    if (badCpf) { setErr(`CPF incompleto${badCpf.name ? ` (${badCpf.name})` : ''}.`); return; }
     const row = { company_id: company.id, name: f.name.trim(), grade: f.grade.trim() || null, route_id: f.route_id || null, school_id: f.school_id || null,
       stop_order: Number(f.stop_order) || 0, address: f.address.trim() || null, lat: f.lat, lng: f.lng, monthly_fee: parseMoney(f.fee) };
     let sid = editing as string;
@@ -596,7 +778,7 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
     const removed = existing.filter((g) => !keep.some((k) => k.id === g.id));
     if (removed.length) await supabase.from('student_guardians').delete().in('id', removed.map((g) => g.id));
     for (const g of keep) {
-      const r = { student_id: sid, email: g.email.trim().toLowerCase() || null, name: g.name.trim() || null, phone: g.phone.trim() || null, subscriber: g.subscriber };
+      const r = { student_id: sid, email: g.email.trim().toLowerCase() || null, name: g.name.trim() || null, phone: g.phone.trim() || null, subscriber: g.subscriber, cpf: g.cpf.replace(/\D/g, '') || null, payer: g.payer };
       const { error } = g.id ? await supabase.from('student_guardians').update(r).eq('id', g.id) : await supabase.from('student_guardians').insert(r);
       if (error) { setErr(`Não foi possível salvar o responsável ${r.name ?? r.email ?? ''}.`); reload(); return; }
       if (g.subscriber && r.email && g.password) {
@@ -653,6 +835,12 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
           <label>Nome<input value={g.name} required={!g.subscriber && !g.phone} onChange={(e) => set({ name: e.target.value })} /></label>
           <label>{g.subscriber ? 'E-mail de login' : 'E-mail (opcional)'}<input type="email" required={g.subscriber} value={g.email} onChange={(e) => set({ email: e.target.value })} /></label>
           <label>Telefone<input type="tel" value={g.phone} onChange={(e) => set({ phone: e.target.value })} /></label>
+          <label>CPF {g.payer ? '(obrigatório para cobrar por Pix)' : '(opcional)'}<input inputMode="numeric" value={g.cpf} onChange={(e) => set({ cpf: fmtCpf(e.target.value) })} placeholder="000.000.000-00" /></label>
+          <label className="row" style={{ gap: 8, alignItems: 'center', flexDirection: 'row' }}>
+            <input type="checkbox" checked={g.payer} style={{ width: 20, height: 20 }}
+              onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, payer: e.target.checked } : e.target.checked ? { ...x, payer: false } : x))} />
+            Responsável financeiro (recebe a cobrança da mensalidade)
+          </label>
           {!g.subscriber ? (
             <p className="muted small" style={{ alignSelf: 'end', margin: 0 }}>Sem acesso ao app: não vê a van nem recebe avisos.</p>
           ) : g.hadLogin && g.email ? (

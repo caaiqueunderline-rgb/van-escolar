@@ -10,7 +10,7 @@ export type Student = {
   id: string; company_id: string; route_id: string | null; name: string; grade: string | null;
   address: string | null; lat: number | null; lng: number | null; stop_order: number; school_id: string | null; monthly_fee: number | null;
 };
-export type Guardian = { id: string; student_id: string; email: string | null; name: string | null; phone: string | null; subscriber: boolean };
+export type Guardian = { id: string; student_id: string; email: string | null; name: string | null; phone: string | null; subscriber: boolean; cpf: string | null; payer: boolean };
 export type Trip = {
   id: string; route_id: string; driver_id: string; driver_name: string | null; status: 'active' | 'finished'; started_at: string;
   direction: 'ida' | 'volta'; ended_at: string | null; last_lat: number | null; last_lng: number | null; last_at: string | null;
@@ -35,4 +35,10 @@ export type Lead = {
 export type VanOffer = {
   route_id: string; company_id: string; company_name: string; company_phone: string | null; van_name: string; school_name: string;
   detour_km: number; price_min: number | null; price_avg: number | null; price_max: number | null; pickup_time: string; entry_time: string; riders: number; nps: number | null; nps_count: number;
+};
+export type InvoiceStatus = 'pendente' | 'pago' | 'vencido' | 'cancelado' | 'erro';
+export type Invoice = {
+  id: string; company_id: string; student_id: string | null; guardian_id: string | null; student_name: string; guardian_name: string | null;
+  guardian_phone: string | null; month: string; due_date: string; amount: number; fee_percent: number; status: InvoiceStatus; error: string | null;
+  asaas_payment_id: string | null; pix_payload: string | null; pix_expires_at: string | null; paid_at: string | null; net_value: number | null;
 };

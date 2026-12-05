@@ -54,6 +54,52 @@ function Revenue({ rows, price, setPrice }: { rows: DashRow[]; price: number | n
         <Tile label="Faturamento mensal" value={brl(mrr)} hint={`${brl(mrr * 12)} por ano`} tone="ok" />
         <Tile label="Se todos assinassem" value={brl(potential)} hint={`${brl(potential - mrr)} ainda não capturados`} />
       </div>
+      <PixFees />
+    </>
+  );
+}
+
+// Taxa da plataforma sobre as mensalidades pagas por Pix (split do Asaas).
+function PixFees() {
+  const [fee, setFee] = useState<number | null>(null);
+  const [draft, setDraft] = useState('');
+  const [inv, setInv] = useState<{ amount: number; fee_percent: number; status: string }[]>([]);
+  useEffect(() => {
+    supabase.from('platform_settings').select('platform_fee_percent').eq('id', 1).single().then(({ data }) => {
+      const v = Number(data?.platform_fee_percent ?? 10); setFee(v); setDraft(String(v).replace('.', ','));
+    });
+    const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));
+    const m = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+    supabase.from('invoices').select('amount, fee_percent, status').eq('month', m).then(({ data }) => setInv((data ?? []) as any[]));
+  }, []);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const v = Number(draft.replace(',', '.'));
+    if (!Number.isFinite(v) || v < 0 || v > 100) return;
+    await supabase.from('platform_settings').update({ platform_fee_percent: v, updated_at: new Date().toISOString() }).eq('id', 1);
+    setFee(v);
+  }
+  if (fee == null) return null;
+  const paid = inv.filter((i) => i.status === 'pago');
+  const open = inv.filter((i) => i.status === 'pendente' || i.status === 'vencido');
+  const take = (l: typeof inv) => l.reduce((a, i) => a + Number(i.amount) * Number(i.fee_percent) / 100, 0);
+  return (
+    <>
+      <div className="eyebrow">Taxa sobre mensalidades (Pix)</div>
+      <div className="stats" role="list">
+        <div className="stat" role="listitem">
+          <form onSubmit={save} className="row" style={{ gap: 6 }}>
+            <input aria-label="Taxa da plataforma em %" inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value)}
+              style={{ minHeight: 40, padding: '4px 10px', fontSize: 20, fontWeight: 700, width: 80 }} />
+            <span style={{ fontWeight: 700 }}>%</span>
+            {draft !== String(fee).replace('.', ',') && <button className="btn sm">Salvar</button>}
+          </form>
+          <span>Retido pela plataforma em cada Pix</span><small>vale para as próximas cobranças</small>
+        </div>
+        <Tile label="Recebido pela plataforma (mês)" value={brl(take(paid))} hint={`${paid.length} mensalidades pagas`} tone="ok" />
+        <Tile label="A receber (mês)" value={brl(take(open))} hint={`${open.length} cobranças em aberto`} />
+        <Tile label="Mensalidades pagas (mês)" value={brl(paid.reduce((a, i) => a + Number(i.amount), 0))} />
+      </div>
     </>
   );
 }

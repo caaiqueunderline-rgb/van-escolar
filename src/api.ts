@@ -8,3 +8,12 @@ export async function adminUsers(body: Record<string, unknown>): Promise<{ error
   }
   return data;
 }
+
+export async function payments(body: Record<string, unknown>): Promise<any> {
+  const { data, error } = await supabase.functions.invoke('payments', { body });
+  if (error) {
+    try { const j = await (error as any).context?.json(); if (j?.error) return { error: j.error }; } catch { /* */ }
+    return { error: 'Não foi possível falar com o servidor de pagamentos.' };
+  }
+  return data;
+}
