@@ -36,14 +36,15 @@ export default function Login() {
             <label>Seu e-mail
               <input type="email" required autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" />
             </label>
-            <button className="btn big" disabled={busy}>{busy ? 'Enviando…' : 'Receber código de acesso'}</button>
-            <p className="muted small">Sem senha: enviamos um código para o seu e-mail.</p>
+            <button className="btn big" disabled={busy}>{busy ? 'Enviando…' : 'Receber acesso por e-mail'}</button>
+            <p className="muted small">Sem senha: enviamos um link (ou código) para o seu e-mail.</p>
           </form>
         ) : (
           <form className="card" onSubmit={verify}>
-            <p>Enviamos um código para <b>{email}</b>.</p>
+            <p>Enviamos um e-mail para <b>{email}</b>.</p>
+            <p className="muted small">Toque no link do e-mail <b>neste mesmo celular e navegador</b>. Se o e-mail trouxer um código de 6 dígitos, digite abaixo.</p>
             <label>Código
-              <input required inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="000000" maxLength={10} />
+              <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="000000" maxLength={10} />
             </label>
             <button className="btn big" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
             <button type="button" className="btn ghost sm" onClick={() => { setStep('email'); setCode(''); }}>Usar outro e-mail</button>
