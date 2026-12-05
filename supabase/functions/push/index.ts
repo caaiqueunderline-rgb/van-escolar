@@ -23,8 +23,9 @@ function today() {
 
 async function guardianEmails(studentIds: string[]) {
   if (!studentIds.length) return [];
-  const { data } = await db.from('student_guardians').select('email').in('student_id', studentIds);
-  return [...new Set((data ?? []).map((g) => g.email))];
+  // Só assinantes recebem avisos.
+  const { data } = await db.from('student_guardians').select('email').in('student_id', studentIds).eq('subscriber', true).not('email', 'is', null);
+  return [...new Set((data ?? []).map((g) => g.email as string))];
 }
 
 async function send(emails: string[], title: string, body: string, tag: string) {

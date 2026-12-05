@@ -4,6 +4,7 @@ import { supabase } from '../supabase';
 export type DashRow = {
   company_id: string; company_name: string; active: boolean;
   vans: number; drivers: number; students: number; schools: number; guardians: number; guardians_login: number; guardians_push: number;
+  guardians_non_subscribers: number; students_subscribed: number;
   trips_today: number; active_trips: number; gps_stale: number; boarded_today: number; dropped_today: number; absent_today: number; absences_notified: number;
   trips_7d: number; vans_no_driver: number; vans_no_plan: number; vans_no_garage: number; students_no_route: number; students_no_school: number;
   students_no_guardian: number; students_no_location: number; drivers_unassigned: number; drivers_no_login: number;
@@ -83,8 +84,9 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
         <Tile label="Motoristas" value={s('drivers')} hint={s('vans') ? `${(s('drivers') / s('vans')).toFixed(1).replace('.', ',')} por van` : undefined} />
         <Tile label="Alunos" value={s('students')} hint={s('vans') ? `${Math.round(s('students') / s('vans'))} por van` : undefined} />
         <Tile label="Escolas" value={s('schools')} />
-        <Tile label="Responsáveis" value={s('guardians')} hint={`${pct(s('guardians_login'), s('guardians'))} com login`} />
-        <Tile label="Notificações ativas" value={pct(s('guardians_push'), s('guardians'))} hint={`${s('guardians_push')} de ${s('guardians')} responsáveis`} />
+        <Tile label="Alunos com assinatura" value={pct(s('students_subscribed'), s('students'))} hint={`${s('students_subscribed')} de ${s('students')} alunos`} />
+        <Tile label="Responsáveis assinantes" value={s('guardians')} hint={`${s('guardians_non_subscribers')} não assinantes`} />
+        <Tile label="Notificações ativas" value={pct(s('guardians_push'), s('guardians'))} hint={`${s('guardians_push')} de ${s('guardians')} assinantes`} />
       </div>
 
       <div className="eyebrow">Pendências</div>
@@ -110,7 +112,7 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
           <div className="table-wrap">
             <table className="dash">
               <thead>
-                <tr><th>Empresa</th><th>Vans</th><th>Motoristas</th><th>Alunos</th><th>Escolas</th><th>Em rota</th><th>Viagens hoje</th><th>7 dias</th><th>Notificações</th><th>Pendências</th></tr>
+                <tr><th>Empresa</th><th>Vans</th><th>Motoristas</th><th>Alunos</th><th>Escolas</th><th>Assinatura</th><th>Em rota</th><th>Viagens hoje</th><th>7 dias</th><th>Notificações</th><th>Pendências</th></tr>
               </thead>
               <tbody>
                 {all.map((r) => {
@@ -119,7 +121,7 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
                     <tr key={r.company_id} className={r.active ? '' : 'off'}>
                       <th scope="row">{r.company_name}{!r.active && <span className="muted small"> · inativa</span>}</th>
                       <td>{r.vans}</td><td>{r.drivers}</td><td>{r.students}</td><td>{r.schools}</td>
-                      <td>{r.active_trips}</td><td>{r.trips_today}</td><td>{r.trips_7d}</td>
+                      <td>{pct(r.students_subscribed, r.students)}</td><td>{r.active_trips}</td><td>{r.trips_today}</td><td>{r.trips_7d}</td>
                       <td>{pct(r.guardians_push, r.guardians)}</td>
                       <td>{p ? <span className="pill warn">{p}</span> : <span className="pill ok">ok</span>}</td>
                     </tr>

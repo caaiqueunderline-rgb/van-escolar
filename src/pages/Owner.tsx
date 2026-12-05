@@ -477,7 +477,8 @@ function SchoolsTab({ company, schools, students, reload }: { company: Company; 
   );
 }
 
-type GForm = { id?: string; name: string; email: string; phone: string; password?: string };
+type GForm = { id?: string; name: string; email: string; phone: string; subscriber: boolean; hadLogin?: boolean; password?: string };
+const emptyG: GForm = { name: '', email: '', phone: '', subscriber: true };
 const emptyStudent = { name: '', grade: '', route_id: '', school_id: '', stop_order: 1, address: '', lat: null as number | null, lng: null as number | null };
 
 function StudentsTab({ company, routes, schools, students, guardians, reload }: { company: Company; routes: Route[]; schools: School[]; students: Student[]; guardians: Guardian[]; reload: () => void }) {
@@ -489,14 +490,16 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
 
   function open(s?: Student) {
     setErr('');
-    if (!s) { setF({ ...emptyStudent, route_id: filter || routes[0]?.id || '' }); setGs([{ name: '', email: '', phone: '' }]); setEditing('new'); return; }
+    if (!s) { setF({ ...emptyStudent, route_id: filter || routes[0]?.id || '' }); setGs([{ ...emptyG }]); setEditing('new'); return; }
     setF({ name: s.name, grade: s.grade ?? '', route_id: s.route_id ?? '', school_id: s.school_id ?? '', stop_order: s.stop_order, address: s.address ?? '', lat: s.lat, lng: s.lng });
-    const mine = guardians.filter((g) => g.student_id === s.id).map((g) => ({ id: g.id, name: g.name ?? '', email: g.email, phone: g.phone ?? '' }));
-    setGs(mine.length ? mine : [{ name: '', email: '', phone: '' }]);
+    const mine = guardians.filter((g) => g.student_id === s.id).map((g) => ({ id: g.id, name: g.name ?? '', email: g.email ?? '', phone: g.phone ?? '', subscriber: g.subscriber, hadLogin: g.subscriber && !!g.email }));
+    setGs(mine.length ? mine : [{ ...emptyG }]);
     setEditing(s.id);
   }
   async function save(e: React.FormEvent) {
     e.preventDefault(); setErr('');
+    const bad = gs.find((g) => g.subscriber && !g.email.trim());
+    if (bad) { setErr(`Assinante precisa de e-mail de login${bad.name ? ` (${bad.name})` : ''}. Ou marque como não assinante.`); return; }
     const row = { company_id: company.id, name: f.name.trim(), grade: f.grade.trim() || null, route_id: f.route_id || null, school_id: f.school_id || null,
       stop_order: Number(f.stop_order) || 0, address: f.address.trim() || null, lat: f.lat, lng: f.lng };
     let sid = editing as string;
@@ -508,15 +511,15 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
       const { error } = await supabase.from('students').update(row).eq('id', sid);
       if (error) { setErr('Não foi possível salvar.'); return; }
     }
-    const keep = gs.filter((g) => g.email.trim());
+    const keep = gs.filter((g) => g.email.trim() || g.name.trim() || g.phone.trim());
     const existing = guardians.filter((g) => g.student_id === sid);
     const removed = existing.filter((g) => !keep.some((k) => k.id === g.id));
     if (removed.length) await supabase.from('student_guardians').delete().in('id', removed.map((g) => g.id));
     for (const g of keep) {
-      const r = { student_id: sid, email: g.email.trim().toLowerCase(), name: g.name.trim() || null, phone: g.phone.trim() || null };
+      const r = { student_id: sid, email: g.email.trim().toLowerCase() || null, name: g.name.trim() || null, phone: g.phone.trim() || null, subscriber: g.subscriber };
       const { error } = g.id ? await supabase.from('student_guardians').update(r).eq('id', g.id) : await supabase.from('student_guardians').insert(r);
-      if (error) { setErr(`Não foi possível salvar o responsável ${r.email}.`); reload(); return; }
-      if (g.password) {
+      if (error) { setErr(`Não foi possível salvar o responsável ${r.name ?? r.email ?? ''}.`); reload(); return; }
+      if (g.subscriber && r.email && g.password) {
         const res = await adminUsers({ action: 'create_user', company_id: company.id, email: r.email, password: g.password, name: r.name });
         if (res.error) { setErr(`Login de ${r.email} não criado: ${res.error}`); reload(); return; }
         if (res.user_created === false) alert(`${r.email} já tinha login. A senha não foi alterada.`);
@@ -556,26 +559,35 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
       <h3>Endereço de embarque</h3>
       <AddressPicker value={{ address: f.address, lat: f.lat, lng: f.lng }} onChange={(v) => setF({ ...f, ...v })} />
       <h3>Responsáveis</h3>
-      <p className="muted small">Eles entram no app com este e-mail e a senha, e veem só este aluno. Preencha a senha só para criar o login.</p>
-      {gs.map((g, i) => (
+      <p className="muted small"><b>Assinante</b> acompanha a van pelo app: entra com o e-mail e a senha e vê só este aluno. <b>Não assinante</b> fica só como contato da empresa, sem acesso ao app.</p>
+      {gs.map((g, i) => {
+        const set = (v: Partial<GForm>) => setGs(gs.map((x, j) => j === i ? { ...x, ...v } : x));
+        return (
         <div key={i} className="grid2 resp" style={{ borderTop: '1px solid var(--hairline)', paddingTop: 12 }}>
-          <label>Nome<input value={g.name} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} /></label>
-          <label>E-mail<input type="email" value={g.email} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, email: e.target.value } : x))} /></label>
-          <label>Telefone<input type="tel" value={g.phone} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, phone: e.target.value } : x))} /></label>
-          {g.id ? (
+          <div className="seg" role="radiogroup" aria-label="Assinatura" style={{ gridColumn: '1 / -1' }}>
+            <button type="button" role="radio" aria-checked={g.subscriber} className={g.subscriber ? 'on' : ''} onClick={() => set({ subscriber: true })}>Assinante</button>
+            <button type="button" role="radio" aria-checked={!g.subscriber} className={!g.subscriber ? 'on' : ''} onClick={() => set({ subscriber: false })}>Não assinante</button>
+          </div>
+          <label>Nome<input value={g.name} required={!g.subscriber && !g.phone} onChange={(e) => set({ name: e.target.value })} /></label>
+          <label>{g.subscriber ? 'E-mail de login' : 'E-mail (opcional)'}<input type="email" required={g.subscriber} value={g.email} onChange={(e) => set({ email: e.target.value })} /></label>
+          <label>Telefone<input type="tel" value={g.phone} onChange={(e) => set({ phone: e.target.value })} /></label>
+          {!g.subscriber ? (
+            <p className="muted small" style={{ alignSelf: 'end', margin: 0 }}>Sem acesso ao app: não vê a van nem recebe avisos.</p>
+          ) : g.hadLogin && g.email ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, justifyContent: 'flex-end' }}>
               <span className="small" style={{ fontWeight: 600 }}>Login: {g.email}</span>
               <button type="button" className="btn ghost sm" onClick={() => resetPassword(g.email)}>Resetar senha (volta para 123456)</button>
             </div>
           ) : (
-            <label>Senha de acesso<input minLength={6} value={g.password ?? ''} onChange={(e) => setGs(gs.map((x, j) => j === i ? { ...x, password: e.target.value } : x))} placeholder="Mín. 6 caracteres" /></label>
+            <label>Senha de acesso<input minLength={6} value={g.password ?? ''} onChange={(e) => set({ password: e.target.value })} placeholder="Mín. 6 caracteres (se ainda não tem login)" /></label>
           )}
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
             <button type="button" className="btn ghost sm" onClick={() => setGs(gs.filter((_, j) => j !== i))}>Remover responsável</button>
           </div>
         </div>
-      ))}
-      <button type="button" className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setGs([...gs, { name: '', email: '', phone: '' }])}>+ Adicionar responsável</button>
+        );
+      })}
+      <button type="button" className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setGs([...gs, { ...emptyG }])}>+ Adicionar responsável</button>
       {err && <p className="error">{err}</p>}
       <div className="row wrap">
         <button className="btn">Salvar</button>
@@ -606,6 +618,9 @@ function StudentsTab({ company, routes, schools, students, guardians, reload }: 
             <b>{s.name}</b>
             <div className="muted small">{schools.find((x) => x.id === s.school_id)?.name ?? 'Sem escola'} · {routes.find((r) => r.id === s.route_id)?.name ?? 'Sem rota'} · {guardians.filter((g) => g.student_id === s.id).map((g) => g.name || g.email).join(', ') || 'sem responsável'}</div>
           </div>
+          {guardians.some((g) => g.student_id === s.id && g.subscriber)
+            ? <span className="pill ok">Assinante</span>
+            : guardians.some((g) => g.student_id === s.id) && <span className="pill pending">Não assinante</span>}
           {s.lat == null && <span className="pill pending">Sem local</span>}
         </button>
       ))}

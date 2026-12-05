@@ -30,7 +30,7 @@ export default function Parent({ session }: { session: Session }) {
   const iosNeedsInstall = isIOS() && !isStandalone();
   useEffect(() => {
     (async () => {
-      const g = await supabase.from('student_guardians').select('student_id').eq('email', email);
+      const g = await supabase.from('student_guardians').select('student_id').eq('email', email).eq('subscriber', true);
       const ids = (g.data ?? []).map((x) => x.student_id);
       if (!ids.length) { setStudents([]); return; }
       const s = await supabase.from('students').select('*').in('id', ids).order('name');

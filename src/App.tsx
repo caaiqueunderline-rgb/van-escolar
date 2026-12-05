@@ -11,7 +11,7 @@ import Parent from './pages/Parent';
 import Admin from './pages/Admin';
 import ChangePassword from './pages/ChangePassword';
 
-export type Roles = { admin: boolean; owner: boolean; driver: boolean; parent: boolean };
+export type Roles = { admin: boolean; owner: boolean; driver: boolean; parent: boolean; lapsed: boolean };
 
 export function TopBar({ title }: { title?: string }) {
   const nav = useNavigate();
@@ -54,7 +54,13 @@ function Home({ roles }: { roles: Roles }) {
         {roles.driver && <Link className="btn big dark" to="/motorista">Sou motorista</Link>}
         {roles.parent && <Link className="btn big ghost" to="/pais">Sou responsável</Link>}
       </div>
-      {n === 0 && (
+      {n === 0 && roles.lapsed && (
+        <div className="card">
+          <h3>Sua assinatura não está ativa</h3>
+          <p className="muted small">Para acompanhar a van em tempo real, fale com a empresa de transporte e peça para ativar a sua assinatura.</p>
+        </div>
+      )}
+      {n === 0 && !roles.lapsed && (
         <div className="card">
           <h3>Seu login ainda não está ligado a nenhuma empresa, rota ou aluno</h3>
           <p className="muted small">Peça para a empresa de transporte conferir o seu e-mail no cadastro.</p>
@@ -78,13 +84,14 @@ export default function App() {
     if (!session) { setRoles(null); return; }
     const email = (session.user.email ?? '').toLowerCase();
     (async () => {
-      const [a, c, r, g] = await Promise.all([
+      const [a, c, r, g, l] = await Promise.all([
         supabase.from('platform_admins').select('user_id', { count: 'exact', head: true }).eq('user_id', session.user.id),
         supabase.from('companies').select('id', { count: 'exact', head: true }).eq('owner_id', session.user.id),
         supabase.from('drivers').select('id', { count: 'exact', head: true }).eq('email', email).eq('active', true),
-        supabase.from('student_guardians').select('id', { count: 'exact', head: true }).eq('email', email)
+        supabase.from('student_guardians').select('id', { count: 'exact', head: true }).eq('email', email).eq('subscriber', true),
+        supabase.rpc('guardian_without_subscription')
       ]);
-      setRoles({ admin: (a.count ?? 0) > 0, owner: (c.count ?? 0) > 0, driver: (r.count ?? 0) > 0, parent: (g.count ?? 0) > 0 });
+      setRoles({ admin: (a.count ?? 0) > 0, owner: (c.count ?? 0) > 0, driver: (r.count ?? 0) > 0, parent: (g.count ?? 0) > 0, lapsed: l.data === true });
     })();
   }, [session?.user.id]);
 

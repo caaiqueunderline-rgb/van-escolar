@@ -84,3 +84,12 @@ O admin geral vê o painel de todas as empresas, e cada empresa vê o seu (aba *
 \* No iPhone, as notificações só chegam se o responsável adicionar à Tela de Início (exigência da Apple). O app avisa isso na hora de ativar as notificações.
 
 O APK abre só a área do motorista. Se outro perfil entrar nele, o app manda abrir no navegador.
+
+## Assinantes e não assinantes
+
+No cadastro do aluno, cada responsável é **Assinante** ou **Não assinante**.
+- **Assinante:** e-mail de login obrigatório. Acompanha a van em tempo real e recebe os avisos.
+- **Não assinante:** e-mail opcional (basta nome ou telefone). Fica como contato da empresa e não tem acesso ao app. Se entrar com um login antigo, vê "Sua assinatura não está ativa".
+- Trocar de um para o outro vale na hora: o acesso é controlado no banco (RLS) e nas notificações.
+- O painel mostra a % de alunos com assinatura e quantos responsáveis não são assinantes.
+- Na demonstração, `pais.sol20@teste.com` e `pais.amiga20@teste.com` estão como não assinantes.

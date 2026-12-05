@@ -10,7 +10,7 @@ export type Student = {
   id: string; company_id: string; route_id: string | null; name: string; grade: string | null;
   address: string | null; lat: number | null; lng: number | null; stop_order: number; school_id: string | null;
 };
-export type Guardian = { id: string; student_id: string; email: string; name: string | null; phone: string | null };
+export type Guardian = { id: string; student_id: string; email: string | null; name: string | null; phone: string | null; subscriber: boolean };
 export type Trip = {
   id: string; route_id: string; driver_id: string; driver_name: string | null; status: 'active' | 'finished'; started_at: string;
   direction: 'ida' | 'volta'; ended_at: string | null; last_lat: number | null; last_lng: number | null; last_at: string | null;
