@@ -120,13 +120,13 @@ No painel do admin há o bloco **Faturamento das assinaturas**:
 - As escolas ganharam horário de entrada e saída (aba Escolas).
 - Na demonstração, a Van 4 da Van Amiga também leva 2 alunos ao Colégio Horizonte, para comparar as duas empresas. Também há 2 interessados de exemplo.
 
-## Avaliação mensal (NPS)
+## Avaliação mensal (estrelas 1 a 5)
 
 - Todo mês, o responsável assinante vê na tela do filho: "De 0 a 10, quanto você recomendaria a van para um amigo?", com comentário opcional. Ele pode mudar a nota até o fim do mês (uma avaliação por van por mês).
-- **NPS da van** = % de notas 9–10 menos % de notas 0–6, nos últimos 3 meses (de −100 a +100). Faixas: Excelente (≥ 75), Muito bom (≥ 50), Razoável (≥ 0) e Ruim (< 0). Com menos de 3 avaliações aparece "Poucas avaliações".
-- **Empresa:** o NPS de cada van aparece na aba Vans. O Painel mostra o NPS, a % que avaliou no mês e os comentários, **sem o nome do responsável**.
-- **Admin:** o NPS de cada empresa aparece na tabela.
-- **Procurar van:** cada van mostra o selo de NPS, há a ordenação "Melhor avaliação" e a avaliação também entra no comparativo entre empresas.
+- **Nota da van** = média de estrelas (1 a 5) dos últimos 3 meses, como nos apps de transporte. Faixas: Excelente (≥ 4,5), Muito bom (≥ 4,0), Regular (≥ 3,0) e Ruim (< 3,0). Com menos de 3 avaliações aparece "Poucas avaliações". No banco, o campo `nps` das funções guarda a média × 10 (47 = 4,7★). Notas antigas de 0–10 foram convertidas (9–10→5, 7–8→4, 5–6→3, 3–4→2, 0–2→1).
+- **Empresa:** a nota de cada van aparece na aba Vans. O Painel mostra a média de estrelas, a % que avaliou no mês e os comentários, **sem o nome do responsável**.
+- **Admin:** a nota de cada empresa aparece na tabela.
+- **Procurar van:** cada van mostra o selo de estrelas, há a ordenação "Melhor avaliação" e a avaliação também entra no comparativo entre empresas.
 - Só assinantes avaliam, e só a van do próprio filho (regra validada no banco).
 - Na demonstração há avaliações dos últimos 3 meses (Sol +55, Van Amiga 0). O mae.pedro@teste.com está sem avaliação neste mês, para testar.
 

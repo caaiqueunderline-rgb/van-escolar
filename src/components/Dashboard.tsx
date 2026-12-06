@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../supabase';
-import { NpsBadge, npsLabel } from './Nps';
+import { NpsBadge, Stars, npsLabel, stars } from './Nps';
 
 export type DashRow = {
   company_id: string; company_name: string; active: boolean;
@@ -136,7 +136,7 @@ function Comments() {
     <div className="stack" style={{ gap: 8 }}>
       {shown.map((c, i) => (
         <div key={i} className="list-item">
-          <span className={`num ${c.score <= 6 ? 'det' : c.score <= 8 ? 'pas' : 'pro'}`}>{c.score}</span>
+          <Stars value={c.score} size={14} />
           <div style={{ flex: 1 }}>
             <div className="small">“{c.comment}”</div>
             <div className="muted small">{vans[c.route_id] ?? 'Van'} · {new Date(c.updated_at).toLocaleDateString('pt-BR')}</div>
@@ -206,12 +206,12 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
 
       {scope === 'platform' && <Revenue rows={all} price={price} setPrice={setPrice} />}
 
-      <div className="eyebrow">Satisfação das famílias (NPS)</div>
+      <div className="eyebrow">Satisfação das famílias (estrelas)</div>
       <div className="stats" role="list">
         {(() => {
           const n = s('nps_answers');
           const v = n ? Math.round(all.reduce((a, r) => a + (r.nps ?? 0) * r.nps_answers, 0) / n) : null;
-          return <Tile label={`NPS · ${npsLabel(v).text}`} value={v == null ? '–' : v > 0 ? `+${v}` : v} hint={`${n} avaliações nos últimos 3 meses`} tone={v != null && v < 0 ? 'alert' : v != null && v >= 50 ? 'ok' : undefined} />;
+          return <Tile label={`Avaliação média · ${npsLabel(v).text}`} value={v == null ? '–' : `★ ${stars(v)}`} hint={`${n} avaliações nos últimos 3 meses`} tone={v != null && v < 35 ? 'alert' : v != null && v >= 45 ? 'ok' : undefined} />;
         })()}
         <Tile label="Avaliaram este mês" value={pct(s('reviews_month'), s('guardians'))} hint={`${s('reviews_month')} de ${s('guardians')} assinantes`} />
       </div>
@@ -260,7 +260,7 @@ export default function Dashboard({ scope }: { scope: 'platform' | 'company' }) 
           <div className="table-wrap">
             <table className="dash">
               <thead>
-                <tr><th>Empresa</th><th>Vans</th><th>Motoristas</th><th>Alunos</th><th>Escolas</th><th>Assinantes</th><th>Faturamento/mês</th><th>Alunos c/ assinatura</th><th>Mensalidades/mês</th><th>Mensalidade média</th><th>Interessados</th><th>NPS</th><th>Em rota</th><th>Viagens hoje</th><th>7 dias</th><th>Notificações</th><th>Pendências</th></tr>
+                <tr><th>Empresa</th><th>Vans</th><th>Motoristas</th><th>Alunos</th><th>Escolas</th><th>Assinantes</th><th>Faturamento/mês</th><th>Alunos c/ assinatura</th><th>Mensalidades/mês</th><th>Mensalidade média</th><th>Interessados</th><th>Avaliação</th><th>Em rota</th><th>Viagens hoje</th><th>7 dias</th><th>Notificações</th><th>Pendências</th></tr>
               </thead>
               <tbody>
                 {all.map((r) => {

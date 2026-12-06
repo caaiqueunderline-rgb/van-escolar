@@ -131,7 +131,7 @@ export default function FindVan() {
                   </div>
                 );
               })}
-              <p className="muted small">Preços são a média do que as famílias pagam hoje nessa van; o valor final é combinado com a empresa. O horário é uma estimativa para a ida da manhã. A avaliação (NPS) vem das notas mensais das famílias que usam a van, nos últimos 3 meses.</p>
+              <p className="muted small">Preços são a média do que as famílias pagam hoje nessa van; o valor final é combinado com a empresa. O horário é uma estimativa para a ida da manhã. A avaliação é a média de estrelas (1 a 5) dadas todo mês pelas famílias que usam a van, nos últimos 3 meses.</p>
             </>
           )}
         </section>

@@ -113,3 +113,11 @@ textarea { width: 100%; font: inherit; padding: 10px 12px; border-radius: 12px; 
 .mchip.pendente { background: #E6E1D6; color: var(--ink); border-style: solid; }
 .pixcode { font-family: ui-monospace, monospace; font-size: 11px; word-break: break-all; background: var(--raised); border: 1px solid var(--hairline); border-radius: 10px; padding: 8px; max-height: 72px; overflow: auto; }
 .linkbtn { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; font: inherit; cursor: pointer; }
+.stars { letter-spacing: 1px; line-height: 1; white-space: nowrap; }
+.stars span { color: #D9D3C4; }
+.stars span.on { color: var(--amber); }
+.stars span.half { background: linear-gradient(90deg, var(--amber) 50%, #D9D3C4 50%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.star-pick { display: flex; justify-content: center; gap: 6px; }
+.star-pick button { font-size: 40px; line-height: 1; width: 52px; height: 52px; padding: 0; border: 0; background: none; color: #D9D3C4; cursor: pointer; transition: transform .1s; }
+.star-pick button.on { color: var(--amber); }
+.star-pick button:active { transform: scale(1.15); }

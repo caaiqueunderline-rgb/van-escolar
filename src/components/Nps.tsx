@@ -1,21 +1,30 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../supabase';
 
-// NPS: % de notas 9–10 menos % de notas 0–6 (de −100 a +100).
+// Avaliação em estrelas (1 a 5). O banco devolve a média × 10 no campo "nps" (47 = 4,7★).
+export const stars = (x10: number) => (x10 / 10).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 export function npsLabel(n: number | null | undefined) {
   if (n == null) return { text: 'Sem avaliações', tone: 'none' as const };
-  if (n >= 75) return { text: 'Excelente', tone: 'great' as const };
-  if (n >= 50) return { text: 'Muito bom', tone: 'good' as const };
-  if (n >= 0) return { text: 'Razoável', tone: 'ok' as const };
+  if (n >= 45) return { text: 'Excelente', tone: 'great' as const };
+  if (n >= 40) return { text: 'Muito bom', tone: 'good' as const };
+  if (n >= 30) return { text: 'Regular', tone: 'ok' as const };
   return { text: 'Ruim', tone: 'bad' as const };
+}
+
+export function Stars({ value, size = 16 }: { value: number; size?: number }) {
+  return (
+    <span className="stars" style={{ fontSize: size }} aria-hidden="true">
+      {[1, 2, 3, 4, 5].map((i) => <span key={i} className={value >= i - 0.25 ? 'on' : value >= i - 0.75 ? 'half' : ''}>★</span>)}
+    </span>
+  );
 }
 
 export function NpsBadge({ nps, count, small }: { nps: number | null | undefined; count?: number; small?: boolean }) {
   const l = npsLabel(nps);
   if (nps == null || (count != null && count < 3)) return <span className={`nps none${small ? ' sm' : ''}`}>Poucas avaliações</span>;
   return (
-    <span className={`nps ${l.tone}${small ? ' sm' : ''}`} title="Net Promoter Score dos últimos 3 meses">
-      <b>NPS {nps > 0 ? `+${nps}` : nps}</b> {l.text}{count != null ? ` · ${count} avaliações` : ''}
+    <span className={`nps ${l.tone}${small ? ' sm' : ''}`} title="Média das avaliações das famílias nos últimos 3 meses" aria-label={`${stars(nps)} de 5 estrelas`}>
+      <b>★ {stars(nps)}</b> {l.text}{count != null ? ` · ${count} avaliações` : ''}
     </span>
   );
 }
@@ -47,23 +56,23 @@ export function MonthlyReview({ studentId, routeId, vanName }: { studentId: stri
   if (current && !editing) return (
     <div className="card" style={{ gap: 6 }}>
       <b>Obrigado pela avaliação de {monthName()}!</b>
-      <p className="muted small" style={{ margin: 0 }}>Sua nota para a {vanName}: <b>{current.score}</b>. Você pode mudar até o fim do mês.</p>
+      <p className="muted small" style={{ margin: 0 }}>Sua nota para a {vanName}: <Stars value={current.score} /> Você pode mudar até o fim do mês.</p>
       <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => { setScore(current.score); setComment(current.comment ?? ''); setEditing(true); }}>Mudar avaliação</button>
     </div>
   );
   return (
     <div className="card" style={{ gap: 10 }}>
       <div className="eyebrow">Avaliação de {monthName()}</div>
-      <b>De 0 a 10, quanto você recomendaria a {vanName} para um amigo?</b>
-      <div className="nps-scale" role="radiogroup" aria-label="Nota de 0 a 10">
-        {Array.from({ length: 11 }, (_, i) => (
-          <button key={i} type="button" role="radio" aria-checked={score === i}
-            className={`${score === i ? 'on ' : ''}${i <= 6 ? 'd' : i <= 8 ? 'p' : 'r'}`} onClick={() => setScore(i)}>{i}</button>
+      <b>Como foi o serviço da {vanName} este mês?</b>
+      <div className="star-pick" role="radiogroup" aria-label="Nota de 1 a 5 estrelas">
+        {[1, 2, 3, 4, 5].map((i) => (
+          <button key={i} type="button" role="radio" aria-checked={score === i} aria-label={`${i} ${i === 1 ? 'estrela' : 'estrelas'}`}
+            className={score != null && i <= score ? 'on' : ''} onClick={() => setScore(i)}>★</button>
         ))}
       </div>
-      <div className="row between small muted"><span>Nada provável</span><span>Muito provável</span></div>
+      <div className="small muted" style={{ textAlign: 'center', minHeight: 18 }}>{score ? ['', 'Muito ruim', 'Ruim', 'Regular', 'Bom', 'Excelente'][score] : 'Toque nas estrelas'}</div>
       {score != null && (
-        <label>{score <= 6 ? 'O que podemos melhorar?' : score <= 8 ? 'O que faria a nota ser 10?' : 'O que você mais gosta?'} (opcional)
+        <label>{score <= 3 ? 'O que podemos melhorar?' : score === 4 ? 'O que faltou para 5 estrelas?' : 'O que você mais gosta?'} (opcional)
           <textarea rows={3} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} />
         </label>
       )}
